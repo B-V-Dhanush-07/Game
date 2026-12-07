@@ -1,0 +1,42 @@
+#pragma once
+
+#include <SDL3/SDL.h>
+#include <vector>
+#include "Engine/Renderer/Texture.hpp"
+
+class Camera;
+class Renderer;
+
+class PaintedBackgrounds {
+public:
+    void Load(Renderer& renderer);
+    void Shutdown();
+    bool Draw(Renderer& renderer, const Camera& camera, int chapter, float time) const;
+
+private:
+    Texture north;
+    Texture south;
+};
+
+void DrawClimate(Renderer& renderer, const Camera& camera, int chapter, float time, bool painted = false);
+void DrawRouteStructures(Renderer& renderer, const Camera& camera, int chapter, float time);
+void DrawLandmarks(Renderer& renderer, const Camera& camera, int chapter, float time);
+void DrawWeather(Renderer& renderer, int chapter, float time);
+
+class CampaignMusic {
+public:
+    ~CampaignMusic();
+    void Stop();
+    void Start(int chapter, bool finale);
+    void Update();
+    void ToggleMute();
+    void SetVolume(int volume);
+    int Volume() const { return muted ? 0 : volume; }
+    int PreferredVolume() const { return volume; }
+
+private:
+    SDL_AudioStream* stream = nullptr;
+    std::vector<float> loop;
+    bool muted = false;
+    int volume = 80;
+};

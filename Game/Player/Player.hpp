@@ -4,20 +4,22 @@
 
 #include <Engine/Input/Input.hpp>
 #include <Engine/Time/Time.hpp>
-#include "Engine/Renderer/Texture.hpp"
 #include "Engine/Renderer/Renderer.hpp"
-#include "Engine/Renderer/Animation.hpp"
+#include "Game/Art/Animation.hpp"
 #include "Game/Levels/TileMap.hpp"
 #include "Game/Player/Health.hpp"
 
 class Player {
     public :
         Player();
-        bool Initialize(SDL_Renderer* renderer);
         void ReadInput(const Input& input);   // once per frame
-        void Update(float dt,const TileMap& map);                // fixed step
+        void Update(float dt, const TileMap& map, float speedScale = 1.0f, float wind = 0.0f, bool swimming = false);                // fixed step
         void Render(Renderer& renderer,const Camera& camera);
-        void Shutdown();
+        void PlayAttack(Art::Motion motion);
+        void Restart();
+        void StartSection(bool resetHealth);
+        void PlaceAt(float centerX, float floorY);
+        bool IsFacingRight() const { return facingRight; }
 
         // Small damage. Ignored while invulnerable. sourceX = world X of whatever hurt us, so the pushback goes away from it
         void TakeDamage(int amount,float sourceX);
@@ -49,8 +51,10 @@ class Player {
         SDL_FRect Hurtbox() const; //smaller thaan the sprite : firer haazards 
 
         SDL_FRect rect;
-        Texture playerTexture;
-        Animation animation;
+        Art::Motion action = Art::Motion::Idle;
+        float animationClock = 0.0f;
+        float actionTime = 0.0f;
+        float actionDuration = 0.0f;
 
         float spawnX = 128.0f;
         float spawnY = 300.0f;

@@ -1,13 +1,13 @@
-# Chhaya Veer: The Five Elements — Code Progress Summary
+# Shadow World — Code Progress Summary
 
 _Paste this file at the start of a new chat so Claude can continue from here._
 
 ## Project
 
 - 2D side-scrolling ninja action-platformer, C++20, SDL3 (+ SDL3_image), built with CMake/Ninja.
-- Local folder: `~/Documents/Game`. CMake target is still named `ShadowKnight` (old name; can be renamed).
+- Local folder: `~/Documents/Game`. CMake target: `ShadowWorld`.
 - Design docs live in `docs/` (`Game_logic.md`, `Build_guide.md`, two story PDFs). The Build Guide defines the phases; we follow it and avoid building engine features the game doesn't need yet.
-- Story: protagonist Ahan (royal knight), antagonist Vayun, five elemental kingdoms, ten levels. Indian weapons replace shuriken (e.g. chakram, katar, bhala).
+- Story: protagonist Ahan (royal knight), antagonist Vayun, five elemental kingdoms, ten levels. The exact weapon designs are pending the Shadow World art direction.
 
 ## Folder layout
 
@@ -34,7 +34,7 @@ docs/
    - Shutdown order: `Player::Shutdown()` frees the texture before `Renderer::Shutdown()`.
    - `window == nullptr;` typo fixed to `window = nullptr;`.
    - `Texture` copy constructor/assignment deleted.
-   - Window title changed to "Chhaya Veer: The Five Elements".
+   - Window title changed to "Shadow World".
    - Delta time clamped to 0.25 s.
 3. **Platformer physics:**
    - Logical resolution 1280x720, letterboxed (`Renderer::SetLogicalSize`).
@@ -85,7 +85,7 @@ every frame:    render: Clear → level.Render → player.Render → Present
 
 1. Hazards and health: spike tiles (`^`), health with invulnerability frames and knockback, checkpoint tile, health bar drawn with rectangles.
 2. Element table (`Elements.h`, the 5x5 matrix from `Game_logic.md` §6.2) plus a unit test, before any element gameplay.
-3. First projectile (Indian weapon) and first enemy; then extract `Engine/Physics/`.
+3. First projectile and first enemy; then extract `Engine/Physics/`.
 4. Idle/Run/Jump animations using the existing `Animation` class.
 5. Optional: load levels from a `.txt` file.
 

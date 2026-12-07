@@ -6,6 +6,7 @@ bool Renderer::Initialize(SDL_Window* window){
         SDL_Log("Failed to create renderer : %s",SDL_GetError());
         return false;
     }
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     return true;
 }
 

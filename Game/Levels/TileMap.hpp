@@ -1,6 +1,7 @@
 #pragma once
 
 #include <SDL3/SDL.h>
+#include <optional>
 #include <string>
 #include <vector>
 #include "Engine/Renderer/Renderer.hpp"
@@ -8,6 +9,8 @@
 
 enum class Tile {
     Empty, // '.'
+    RampUp, RampDown, // diagonal floor tiles
+    Deck, // traversable building roof or bridge
     Solid, // '#' -> blocks 
     Spike, // '^' -> spikes (loses a whole heart)
     Hazard, // '!' -> 25 damages + pushback
@@ -22,6 +25,7 @@ class TileMap{
 
         Tile GetTile(int col, int row) const;
         bool IsSolid(int col,int row) const;
+        std::optional<float> RampFloor(const SDL_FRect& box, float minY, float maxY) const;
 
         // Does `box` overlap any tile of this type? Spikes use a smaller hit area than their drawing so the game feels fair. If a tile is found, its column and row are written to outCol / outRow.
         bool Touches(const SDL_FRect& box, Tile type, int* outCol = nullptr, int* outRow = nullptr) const;
@@ -32,7 +36,8 @@ class TileMap{
         float PixelHeight() const {
             return static_cast<float>(height*TileSize);
         }
-        void Render(Renderer& renderer,const Camera& camera, int viewW,int viewH,int activeCpCol = -1,int activeCpRow = -1) const;
+        void Render(Renderer& renderer,const Camera& camera, int viewW,int viewH,int activeCpCol = -1,int activeCpRow = -1, int chapter = 0, float time = 0.0f,
+                    const Texture* materials = nullptr) const;
     
     private:
         int width = 0;

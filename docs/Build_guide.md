@@ -1,6 +1,6 @@
 # BUILD_GUIDE.md: from zero to a working game (C++, your own engine)
 
-**Game: Chhaya Veer: The Five Elements.** Written for someone who knows C++ and basic Linux but has never made a game. Read it top to bottom once, then follow the phases in order. Rules and numbers live in `GAME_LOGIC.md`; this file is only about **how to build it**.
+**Game: Shadow World.** Written for someone who knows C++ and basic Linux but has never made a game. Read it top to bottom once, then follow the phases in order. Rules and numbers live in `GAME_LOGIC.md`; this file is only about **how to build it**.
 
 **Revision note.** Updated for the current story: the hero is **Ahan**, a royal knight; his weapons are the **chakram** and **katar**; elemental power comes from five jewels (Tattva Mani); there are cutscenes, boss fights and story flags. The engine decisions are unchanged. New work is marked **[STORY]** and mostly lives in two new phases: **7b (story layer)** and **7c (bosses)**.
 
@@ -185,7 +185,7 @@ int main() {
 
     SDL_Window*   window   = nullptr;
     SDL_Renderer* renderer = nullptr;
-    if (!SDL_CreateWindowAndRenderer("Chhaya Veer: The Five Elements", 1280, 720,
+    if (!SDL_CreateWindowAndRenderer("Shadow World", 1280, 720,
                                      SDL_WINDOW_RESIZABLE, &window, &renderer)) {
         std::printf("Window failed: %s\n", SDL_GetError());
         return 1;
@@ -538,7 +538,7 @@ Only after the gray-box level is fun.
 ### 13.1 Asset list for level 1 (write it before generating anything)
 - 3 background layers (far / mid / near) + foreground trunks. [STORY] Add a far-background Parishad watchtower with a saffron flag.
 - Platform tile set: snow-capped black rock (top, middle, corners, hanging icicles), one-way platform, spikes, wooden bridge.
-- Player (Ahan): idle, run, jump, fall, throw chakram, katar strike, hurt, death. **Design lock [STORY]:** indigo-black wrapped clothes, crimson scarf, dark mask over the lower face, silver crescent on the headband, bronze arm-guards, amber eyes, a katar on each wrist, three chakram on the belt, a five-socket jewel belt. Keep this identical in every sprite.
+- Player (Ahan): idle, run, jump, fall, throw chakram, katar strike, hurt, death. **Early concept [STORY]:** indigo-black wrapped clothes, crimson scarf, dark mask over the lower face, silver crescent on the headband, bronze arm-guards, amber eyes, a katar on each wrist, three chakram on the belt, a five-socket jewel belt. Confirm the revised design before producing sprites, then keep it consistent across frames.
 - Enemy bodies (Rikta): idle, walk, telegraph, attack, hit, death. Ragged grey wraps, burned palms. **One black body set, five mask glows** (tint the mask area in code or an additive overlay). The glow is a small **jewel shard** set in the mask.
 - Projectiles for all 5 elements; impact effects for Counter, Same, Neutral, Backfire.
 - UI: hearts, 5 element icons, mud drops, buttons, **the jewel belt** (five sockets and five jewel sprites).
@@ -546,7 +546,7 @@ Only after the gray-box level is fun.
 - [STORY] Idols: five seated stone gods on lotus pedestals (Agni, Varun, Vayu, Indra, Prithvi) with an empty brow socket and a filled variant.
 - [STORY] Boss sprites and sheets: the Drowned Warden (armour, chains, anchor), Kaalaketu (ram skull, bells, violet ghost-fire scythe), Vayun (silver hair, scar, black and violet armour, pata).
 - [STORY] Cutscene stills (one image each, no animation): Varma's address, the Venuvan dry pond, the facility, the conch, Arinjay and Meera, the lamp, the revelation hall, Mrinalini's memory, the hybrid shadow, the surrender, the final chamber.
-- [STORY] Architecture language: Indian sandstone domes, shikhara temples, jali screens, stepwells, bamboo, bells, diyas. Avoid East-Asian pagoda shapes and Japanese torii: the first design used them.
+- [STORY] Architecture direction: original dark fantasy. Define the silhouette and materials for each area before producing final assets.
 
 ### 13.2 How to use your AI images
 - Generate backgrounds and platforms **separately from characters**, on a flat background, and keep the best of several tries.
@@ -661,3 +661,28 @@ If you only complete Phase 6, you already have a real working model.
 - Consider reusing `engine/` for KARNA, your story game. Multiplayer comes last.
 
 First step right now: **install the tools (section 2), create the folders (section 3), paste the `CMakeLists.txt` and `main.cpp` (section 4), and get the dark-blue window open.** When you hit an error, send me the full compiler output and I will help.
+
+## Shadow World route pass
+
+The campaign uses authored terrain profiles in `Game/Campaign/Chapter.cpp`.
+Each 20-column section has a safe checkpoint and a distinct approach, obstacle,
+and exit. Buildings sit behind the playable route. Collision is defined by the
+terrain so a roof, ruin, or distant tower cannot obscure an invisible wall.
+
+| Region | Route and landmark |
+|---|---|
+| Frozen Forest | Snow shelf, spike bed, broken ledge, watchtower |
+| Rainy Bamboo Forest | Raised banks, burning bridge approach, shelters and hall |
+| Desert Canyon | Sandstone steps, upper traverse over a broken floor, ruined spire |
+| Volcanic Caves | Descending basin, fire vents, broken crossing, foundry |
+| Haunted Swamp | Low boardwalk, fire patch and broken spans, pier and Warden arena |
+| Stormy Sea Cliffs | Stone steps, broken deck and cliff crossing, lighthouse |
+| Autumn Mountain Temple | Spiked approach, fire gate, hall and Bell-Priest courtyard |
+| Storm Peaks | Raised shelves and wide gaps, relay towers and duel platform |
+| Shadow Fortress | Spike gate, furnace corridor, five pillars and keep |
+| The Last Tower | Open boss platform, then the broken escape spans above spikes |
+
+Slopes follow terrain height transitions and support walking, sprinting,
+and jumping onto the incline. Violet platforms on the in-game map are
+building roofs, bridges, and viaducts. These routes let the player use a
+roof or take the passage below where the terrain allows it.

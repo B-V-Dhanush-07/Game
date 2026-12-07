@@ -1,4 +1,6 @@
 #include "Game.hpp"
+#include <algorithm>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -26,10 +28,10 @@ namespace {
     }
 }
 
-Game::Game() : window(nullptr), running(false) {}
-
 Game::~Game() {
-    player.Shutdown(); //textures must dies before the renderer.
+    menu.Shutdown();
+    terrainMaterials.Destroy();
+    campaign.Shutdown();
     renderer.Shutdown();
 
     if(window){
@@ -40,13 +42,13 @@ Game::~Game() {
     SDL_Quit();
 }
 
-bool Game::initialize() {
+bool Game::initialize(bool combatTrial, bool newGame) {
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         std::cerr << "SDL initialization failed: " << SDL_GetError() << '\n';
         return false;
     }
 
-    window = SDL_CreateWindow("Shadow Knight",1280,720,SDL_WINDOW_RESIZABLE);
+    window = SDL_CreateWindow("Shadow World",1280,720,SDL_WINDOW_RESIZABLE);
 
     if (window == nullptr) {
         std::cerr << "Window creation failed: " << SDL_GetError() << '\n';
@@ -64,17 +66,17 @@ bool Game::initialize() {
         return false;
     }
     renderer.SetLogicalSize(1280,720);
-    //Intialize player.
-    if(!player.Initialize(renderer.GetSDLRenderer())){
-        return false;
-    }
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) SDL_Log("Audio unavailable: %s", SDL_GetError());
+    menu.Load(renderer);
+    terrainMaterials.Load(renderer.GetSDLRenderer(), "Assets/Terrain/RegionMaterials.png");
+    campaign.LoadBackgrounds(renderer);
+    campaign.StartCombatAudio();
+    loadPreferences();
 
-    level.LoadFromStrings(BuildTestLevel());
+    if (combatTrial) startTrial();
+    else if (newGame) apply(MenuAction::NewGame);
+    else apply(MenuAction::ReturnToTitle);
 
-    //snap the camera to the player at the start
-    const SDL_FRect& p = player.GetRect();
-    camera.Follow(p.x+p.w+0.5f,p.y+p.h*.5f,ViewW,ViewH,level.PixelWidth(),level.PixelHeight(),1.0f);
-    
     running = true;
     return true;
 }
@@ -86,10 +88,9 @@ void Game::run() {
     while (running) {
         time.Update();
         processEvents();
-        if(input.IsKeyPressed(SDLK_ESCAPE)){
-            running = false;
-        }
-        player.ReadInput(input);
+        if (!running) break;
+        handleInput();
+        if (!running) break;
 
         accumulator += time.GetDeltaTime();
         while(accumulator >= fixedDt){
@@ -102,10 +103,22 @@ void Game::run() {
 
 void Game::processEvents() {
     SDL_Event event;
-
+    hover.reset();
+    click.reset();
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_QUIT) {
             running = false;
+        } else if (event.type == SDL_EVENT_MOUSE_MOTION ||
+                   (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT)) {
+            const bool button = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            const SDL_FPoint windowPoint = button ? SDL_FPoint{event.button.x, event.button.y}
+                                                  : SDL_FPoint{event.motion.x, event.motion.y};
+            SDL_FPoint logical{};
+            if (SDL_RenderCoordinatesFromWindow(renderer.GetSDLRenderer(), windowPoint.x, windowPoint.y,
+                                                &logical.x, &logical.y)) {
+                if (button) click = logical;
+                else hover = logical;
+            }
         }
     }
 
@@ -113,16 +126,131 @@ void Game::processEvents() {
     input.Update();
 }
 
-void Game::update(float dt) {
-    player.Update(dt,level);
+void Game::handleInput() {
+    if (mode == Mode::Playing) {
+        if (input.IsKeyPressed(SDLK_ESCAPE)) {
+            mode = Mode::Paused;
+            menu.OpenPause();
+            menuContext.training = trialMode;
+        } else if (trialMode) {
+            player.ReadInput(input);
+            combat.ReadInput(input);
+        } else {
+            campaign.ReadInput(input, player);
+        }
+        return;
+    }
+    menuContext.musicVolume = campaign.MusicVolume();
+    apply(menu.Handle(input, hover, click, menuContext));
+}
 
-    const SDL_FRect& p = player.GetRect();
-    camera.Follow(p.x+p.w*0.5f,p.y+p.h*0.5f,ViewW,ViewH,level.PixelWidth(),level.PixelHeight(),dt);
+void Game::startTrial() {
+    trialMode = true;
+    mode = Mode::Playing;
+    campaign.StopMusic();
+    camera = {};
+    player.StartSection(true);
+    combat = {};
+    level.LoadFromStrings(BuildTestLevel());
+}
+
+void Game::apply(MenuAction action) {
+    switch (action) {
+        case MenuAction::None: break;
+        case MenuAction::Continue:
+        case MenuAction::NewGame:
+            trialMode = false;
+            camera = {};
+            campaign.Start(player, action == MenuAction::NewGame);
+            mode = Mode::Playing;
+            break;
+        case MenuAction::Training: startTrial(); break;
+        case MenuAction::Resume: mode = Mode::Playing; break;
+        case MenuAction::VolumeDown:
+        case MenuAction::VolumeUp: {
+            const int delta = action == MenuAction::VolumeDown ? -10 : 10;
+            campaign.SetMusicVolume(menuContext.musicVolume + delta);
+            menuContext.musicVolume = campaign.MusicVolume();
+            savePreferences();
+            break;
+        }
+        case MenuAction::Fullscreen:
+            if (SDL_SetWindowFullscreen(window, !menuContext.fullscreen)) {
+                menuContext.fullscreen = !menuContext.fullscreen;
+                savePreferences();
+            }
+            break;
+        case MenuAction::ReturnToTitle:
+            mode = Mode::Title;
+            trialMode = false;
+            menuContext.training = false;
+            menuContext.savedChapter = campaign.SavedChapter();
+            menu.OpenTitle();
+            campaign.StartTitleMusic();
+            break;
+        case MenuAction::Quit: running = false; break;
+    }
+}
+
+void Game::loadPreferences() {
+    char* directory = SDL_GetPrefPath("ShadowWorld", "ShadowWorld");
+    if (!directory) return;
+    preferencesPath = std::string(directory) + "preferences.txt";
+    SDL_free(directory);
+    std::ifstream file(preferencesPath);
+    int volume = 0;
+    bool fullscreen = false;
+    if (file >> volume >> fullscreen) {
+        campaign.SetMusicVolume(volume);
+        if (fullscreen && SDL_SetWindowFullscreen(window, true)) menuContext.fullscreen = true;
+    }
+}
+
+void Game::savePreferences() const {
+    if (preferencesPath.empty()) return;
+    std::ofstream file(preferencesPath, std::ios::trunc);
+    file << campaign.PreferredMusicVolume() << ' ' << menuContext.fullscreen << '\n';
+}
+
+void Game::update(float dt) {
+    menuClock += dt;
+    if (mode != Mode::Playing) {
+        if (!trialMode) campaign.UpdateMusic();
+        return;
+    }
+    if (trialMode) {
+        player.Update(dt, level);
+        combat.Update(dt, player, level);
+    } else {
+        campaign.Update(dt, player);
+    }
+
+    const auto& map = trialMode ? level : campaign.Map();
+    const auto& p = player.GetRect();
+    const float zoom = trialMode ? 1.0f : Campaign::WorldZoom;
+    const float width = ViewW / zoom;
+    const float height = ViewH / zoom;
+    const float followDt = p.x < camera.x - width * 0.3f || p.x > camera.x + width ? 1.0f : dt;
+    camera.Follow(p.x + p.w * 0.5f, p.y + p.h * 0.5f, width, height,
+                  map.PixelWidth(), map.PixelHeight(), followDt);
 }
 
 void Game::render() {
     renderer.Clear();
-    level.Render(renderer,camera,static_cast<int>(ViewW),static_cast<int>(ViewH));
-    player.Render(renderer,camera);
+    if (mode == Mode::Title) {
+        campaign.RenderTitleBackdrop(renderer, menuClock);
+        menu.Render(renderer, menuContext, menuClock);
+        renderer.Present();
+        return;
+    }
+    if (trialMode) {
+        level.Render(renderer, camera, static_cast<int>(ViewW), static_cast<int>(ViewH),
+                     -1, -1, 0, menuClock, &terrainMaterials);
+        player.Render(renderer, camera);
+        combat.Render(renderer, camera, player);
+    } else {
+        campaign.Render(renderer, camera, player, &terrainMaterials);
+    }
+    if (mode == Mode::Paused) menu.Render(renderer, menuContext, menuClock);
     renderer.Present();
 }

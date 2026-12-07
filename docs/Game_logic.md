@@ -1,8 +1,10 @@
-# GAME_LOGIC.md: Chhaya Veer — The Five Elements
+# GAME_LOGIC.md: Shadow World
+
+**Art direction.** Shadow World uses an original dark-fantasy setting. The story PDFs are early drafts of the plot and level progression. Names and cultural references in those drafts are provisional. Confirm each character's appearance with the creator before producing character art.
 
 Single source of truth for rules, enemies, elemental crossovers, story binding and all 10 levels.
 
-**Revision note.** This file was updated to match the current story canon: elemental power comes from five **Tattva Mani jewels** set on the temple gods of five villages (not bracelets); the hero **Ahan** is a royal knight of the Chhaya Dal who obeys without emotion; his weapons are the Indian **chakram** (replaces the shuriken) and **katar** (replaces the sword); nobody in the main cast dies. Every rule that changed because of the story is tagged **[STORY]**. The element matrix, damage table and contest rules are unchanged, so the balance you already planned still holds.
+**Revision note.** This file was updated to match the current story canon: elemental power comes from five **Tattva Mani jewels** set on the temple gods of five villages (not bracelets); the hero **Ahan** is a royal knight of the Chhaya Dal who obeys without emotion; his combat kit has a thrown weapon and a close-range blade; nobody in the main cast dies. Every rule that changed because of the story is tagged **[STORY]**. The element matrix, damage table and contest rules are unchanged, so the balance you already planned still holds.
 
 **How to read this document**
 
@@ -15,7 +17,7 @@ Single source of truth for rules, enemies, elemental crossovers, story binding a
 
 ## 0. Story binding [CORE] [STORY]
 
-The two story PDFs are the canon. This section turns the canon into rules so that gameplay and story never contradict each other.
+The two story PDFs establish the plot and level progression. This section turns the canon into rules so that gameplay and story never contradict each other.
 
 ### 0.1 Canon facts and the rules they create
 
@@ -42,7 +44,7 @@ The story depends on two reveals, so the game must not leak them through its rul
 
 | Old (first design) | Current story |
 |---|---|
-| Elemental Shadow Ninja | **Chhaya Veer: The Five Elements** (chhaya = shadow, veer = warrior) |
+| Elemental Shadow Ninja | **Shadow World** |
 | Hero, "the ninja" | **Ahan**, royal knight (Rajveer) of the Chhaya Dal |
 | Shuriken | **Chakram** (flat steel throwing ring) |
 | Sword | **Katar** (push-dagger, one on each wrist) |
@@ -61,7 +63,7 @@ Booleans saved with the game, set by cutscenes and pickups: `order_received`, `j
 
 ## 1. Game summary [CORE]
 
-- 2D side-scrolling action-platformer in a dark silhouette art style: black shapes, glowing colored masks, painterly misty backgrounds, with Indian architecture (sandstone domes, shikhara temples, jali screens, bamboo, bells and diyas). [STORY]
+- 2D side-scrolling action-platformer in a dark silhouette art style: black shapes, glowing colored masks, painterly misty backgrounds, with original dark-fantasy architecture. [STORY]
 - Story: the royal knight **Ahan** is ordered to recover the five stolen jewels of the elemental gods from the raiders of **Vayun**. He gradually learns the truth about the order he serves. See section 0 and section 9.
 - 10 levels: levels 1-9 each have their own climate; level 10 is the final boss with all five elements and a special weapon.
 - The hero has only two weapons: **chakram** (ranged) and **katar** (melee, usable only when an enemy is near). He has all five elements and picks one at a time.
@@ -680,7 +682,7 @@ Structure of the cutscene (all in the great hall; Vayun speaks, Ahan mostly list
 - Each element has a distinct sound: crackling fire, splash, whoosh, zap, thick splat.
 - Each enemy telegraph plays its element sound.
 - Hit-stop (0.05 s) on counters; screen shake on heart loss and bomber explosions.
-- [STORY] Indian instrument cues: conch for jewel pickups, temple bells for the Autumn Temple and Kaalaketu, a low tanpura drone for the Parishad, sitar and bansuri for quiet scenes. Each jewel pickup plays its element sound plus the same rising chord, so the belt fills audibly.
+- [STORY] Audio cues include a chime for jewel pickups, bells for the Autumn Temple and its boss, and a low drone for the council. Each jewel pickup plays its element sound plus the same rising chord, so the belt fills audibly.
 - [STORY] The belt hum: a single sustained note on clashes with Vayun (levels 8 and 10).
 - [STORY] Ahan has no vocal reactions until level 6 (the first emotional sound is a single breath at the conch).
 

@@ -14,7 +14,7 @@ struct Health{
         hp -= amount;
         if(hp <= 0){
             LoseHeart();
-            return;
+            return true;
         }
         return false;
     }
