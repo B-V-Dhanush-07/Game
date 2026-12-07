@@ -31,7 +31,7 @@ std::vector<std::string> BuildSideRoute(RouteKind kind, int chapter, int segment
         for (int col : {8, 9, 13, 14}) rows[FloorRow - 4][col] = '=';
     } else if (kind == RouteKind::Underwater) {
         for (int col : {5, 6, 7, 15, 16, 17}) rows[FloorRow - 4][col] = '#';
-        for (int col : {8, 9, 10, 11}) rows[FloorRow - 2][col] = '=';
+        for (int col : {8, 9, 10}) rows[FloorRow - 2][col] = '=';
         for (int col : {6, 7, 14, 15, 18}) rows[3][col] = '#';
         rows[FloorRow - 1][SecretDoor] = '.';
     } else {
