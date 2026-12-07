@@ -1,0 +1,25 @@
+# Build output
+build/
+
+# Private files
+private/
+
+# Referenced files
+ref/
+
+# IDE/editor files
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Compiled files
+*.o
+*.a
+*.so
+*.out
+
+# Zip files
+*.zip

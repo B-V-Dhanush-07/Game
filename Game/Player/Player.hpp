@@ -1,0 +1,95 @@
+#pragma once
+
+#include <SDL3/SDL.h>
+
+#include <Engine/Input/Input.hpp>
+#include <Engine/Time/Time.hpp>
+#include "Engine/Renderer/Texture.hpp"
+#include "Engine/Renderer/Renderer.hpp"
+#include "Engine/Renderer/Animation.hpp"
+#include "Game/Levels/TileMap.hpp"
+#include "Game/Player/Health.hpp"
+
+class Player {
+    public :
+        Player();
+        bool Initialize(SDL_Renderer* renderer);
+        void ReadInput(const Input& input);   // once per frame
+        void Update(float dt,const TileMap& map);                // fixed step
+        void Render(Renderer& renderer,const Camera& camera);
+        void Shutdown();
+
+        // Small damage. Ignored while invulnerable. sourceX = world X of whatever hurt us, so the pushback goes away from it
+        void TakeDamage(int amount,float sourceX);
+        // Lethal event: lose the whole current heart and respawn.
+        void Die();
+
+        const SDL_FRect& GetRect() const{
+            return rect;
+        }
+
+        const Health& GetHealth() const  {
+            return health;
+        }
+
+        void GetCheckPointTile(int& col,int& row) const {
+            col = cpCol;
+            row = cpRow;
+        }
+
+    private:
+        void ResolveX(const TileMap& map);
+        void ResolveY(const TileMap& map);
+        void TickTimers(float dt);
+        void HandleCheckpoint(const TileMap& map);
+        void HandleHazards(const TileMap& map);
+        void OnHeartLost();
+        void Respawn();
+
+        SDL_FRect Hurtbox() const; //smaller thaan the sprite : firer haazards 
+
+        SDL_FRect rect;
+        Texture playerTexture;
+        Animation animation;
+
+        float spawnX = 128.0f;
+        float spawnY = 300.0f;
+        float respawnX = spawnX;     // where we come back: spawn or last checkpoint
+        float respawnY = spawnY;
+        int   cpCol = -1;
+        int   cpRow = -1;
+
+        float velX = 0.0f;
+        float velY = 0.0f;
+        float moveInput = 0.0f;
+        bool  jumpHeld = false;
+        bool  onGround = false;
+        bool  facingRight = true;
+
+        float coyoteTimer = 0.0f;
+        float jumpBufferTimer = 0.0f;
+
+        Health health;
+        float invulnTimer = 0.0f;     // > 0: non-lethal damage is ignored
+        bool  respawnGrace = false;   // true when the invulnerability came from respawning
+        float knockbackTimer = 0.0f;
+        float knockbackVelX = 0.0f;
+        float inputLockTimer = 0.0f;
+
+        // Tunable numbers (move to JSON later)
+        static constexpr float runSpeed       = 420.0f;
+        static constexpr float gravity        = 2400.0f;
+        static constexpr float jumpSpeed      = 1200.0f;
+        static constexpr float coyoteTime     = 0.1f;
+        static constexpr float jumpBufferTime = 0.1f;
+
+        // Hazards and health (values from Game_logic.md section 12)
+        static constexpr int   hazardDamage    = 25;
+        static constexpr float hitInvulnTime   = 1.0f;
+        static constexpr float respawnInvulnTime = 2.0f;
+        static constexpr float knockbackTime   = 0.25f;
+        static constexpr float knockbackSpeed  = (3.0f * TileMap::TileSize) / 0.25f; // 3 tiles in 0.25 s
+        static constexpr float inputLockTime   = 0.3f;
+        static constexpr float hurtboxInset    = 10.0f;
+        static constexpr float pitMargin       = 200.0f;  // px below the level before we count it as a fall
+};
