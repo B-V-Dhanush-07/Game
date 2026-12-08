@@ -3,9 +3,7 @@
 #include <SDL3/SDL.h>
 #include <vector>
 
-#include "Game/Elements.hpp"
-
-namespace Art { class EffectSprites; }
+#include "Game/Art/Animation.hpp"
 
 class Camera;
 class Input;
@@ -27,12 +25,16 @@ private:
         Element element;
         bool fromPlayer;
         bool alive = true;
+        SDL_FRect previousBox{};
+        bool firstStep = true;
     };
 
     struct Contact {
         SDL_FPoint at;
         Element element;
         float age = 0.0f;
+        std::optional<Art::ImpactStyle> combination = std::nullopt;
+        bool right = true;
     };
     std::vector<Contact> contacts;
 
@@ -49,6 +51,7 @@ private:
     float visualTime = 0.0f;
     float shotTimer = 0.0f;
     float targetShotTimer = 1.4f;
+    float targetRecovery = 0.0f;
     float outcomeTimer = 0.0f;
     Outcome lastOutcome = Outcome::Neutral;
     bool throwRequested = false;

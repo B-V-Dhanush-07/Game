@@ -9,30 +9,38 @@ Player::Player(){
     rect.h = 90.0f;
 }
 
-void Player::PlayAttack(Art::Motion motion) {
+bool Player::BeginAttack(Art::Motion motion, Element element) {
+    if (health.IsDead() || inputLockTimer > 0.0f || IsAttacking()) return false;
+    attackElement = element;
+    attackReleased = false;
     action = motion;
-    actionDuration = motion == Art::Motion::Strike ? 0.23f : 0.34f;
+    actionDuration = motion == Art::Motion::Strike ? 0.32f : 0.34f;
     actionTime = actionDuration;
-}
-
-bool Player::BeginThrow(Element element) {
-    if (health.IsDead() || inputLockTimer > 0.0f || IsThrowing()) return false;
-    throwElement = element;
-    throwReleased = false;
-    PlayAttack(Art::Motion::Throw);
     return true;
 }
 
-bool Player::IsThrowing() const {
-    return action == Art::Motion::Throw && actionTime > 0.0f;
+bool Player::BeginThrow(Element element) { return BeginAttack(Art::Motion::Throw, element); }
+bool Player::BeginStrike(Element element) { return BeginAttack(Art::Motion::Strike, element); }
+
+bool Player::IsAttacking() const {
+    return (action == Art::Motion::Throw || action == Art::Motion::Strike) && actionTime > 0.0f;
+}
+
+bool Player::AtContact(Art::Motion motion, float contact) const {
+    return action == motion && !attackReleased && attackElement && 1.0f - actionTime / actionDuration >= contact;
+}
+
+std::optional<Element> Player::TakeStrike() {
+    if (!AtContact(Art::Motion::Strike, Art::BladeContact)) return std::nullopt;
+    attackReleased = true;
+    return attackElement;
 }
 
 std::optional<Player::ReleasedThrow> Player::TakeThrow() {
-    if (action != Art::Motion::Throw || throwReleased || !throwElement ||
-        1.0f - actionTime / actionDuration < Art::ThrowRelease) return std::nullopt;
-    throwReleased = true;
+    if (!AtContact(Art::Motion::Throw, Art::ThrowRelease)) return std::nullopt;
+    attackReleased = true;
     const Art::Pose release{Art::Motion::Throw, animationClock, Art::ThrowRelease, facingRight};
-    return ReleasedThrow{Art::ThrowHand(rect, release), *throwElement, facingRight};
+    return ReleasedThrow{Art::ThrowHand(rect, release), *attackElement, facingRight};
 }
 
 void Player::ReadInput(const Input& input){
@@ -45,7 +53,7 @@ void Player::ReadInput(const Input& input){
     }
 
     //While pushed back we do not turn around.
-    if(inputLockTimer <= 0.0f && !IsThrowing()){
+    if(inputLockTimer <= 0.0f && !IsAttacking()){
         if(moveInput > 0.0f){
             facingRight = true;
         }
@@ -327,7 +335,7 @@ void Player::Respawn(){
     inputLockTimer = 0.0f;
     actionTime = 0.0f;
     mudTimer = 0.0f;
-    throwElement.reset();
+    attackElement.reset();
 }
 
 void Player::Render(Renderer& renderer, const Camera& camera) {
@@ -344,6 +352,6 @@ void Player::Render(Renderer& renderer, const Camera& camera) {
     if (mudTimer > 0.0f)
         Art::DrawResidue(renderer, camera, {rect.x + rect.w * 0.5f, rect.y + rect.h - 3},
                          Element::Mud, animationClock, std::min(1.0f, mudTimer * 3.0f), 0.55f);
-    if (pose.motion == Art::Motion::Throw && throwElement)
-        Art::DrawThrowEnergy(renderer, camera, rect, pose, *throwElement);
+    if (pose.motion == Art::Motion::Throw && attackElement)
+        Art::DrawThrowEnergy(renderer, camera, rect, pose, *attackElement);
 }

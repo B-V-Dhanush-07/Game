@@ -112,14 +112,14 @@ void Battle::Update(float dt, Player& player, const TileMap& map, float wind, bo
         player.BeginThrow(selected)) {
         throwCooldown = 0.34f;
     }
-    if (strikePressed && strikeCooldown <= 0.0f && meleeAllowed && !player.IsThrowing()) {
-        Strike(player, map);
-        strikeCooldown = 0.24f;
+    if (const auto blade = player.TakeStrike()) {
+        Strike(player, *blade, map);
         swing = 0.23f;
-        swingElement = selected;
-        player.PlayAttack(Art::Motion::Strike);
-        if (audio && soundCooldown <= 0.0f) audio->Cast(selected, false, true);
+        swingElement = *blade;
+        if (audio && soundCooldown <= 0.0f) audio->Cast(*blade, false, true);
     }
+    if (strikePressed && strikeCooldown <= 0.0f && meleeAllowed && player.BeginStrike(selected))
+        strikeCooldown = 0.32f;
     throwPressed = strikePressed = false;
 
     for (auto& enemy : enemies) {
@@ -237,6 +237,7 @@ void Battle::Attack(Enemy& enemy, Player& player, const TileMap& map) {
 void Battle::StepShots(float dt, Player& player, const TileMap& map, float wind) {
     for (auto& shot : shots) {
         if (!shot.alive) continue;
+        shot.previousBox = shot.box;
         shot.box.x += (shot.vx + wind) * dt;
         shot.box.y += shot.vy * dt;
         const bool hitTerrain = map.Touches(shot.box, Tile::Solid);
@@ -255,14 +256,18 @@ void Battle::StepShots(float dt, Player& player, const TileMap& map, float wind)
             if (!incoming.alive || incoming.friendly ||
                 !SDL_HasRectIntersectionFloat(&thrown.box, &incoming.box)) continue;
             const auto outcome = ResolveElementContest(incoming.element, thrown.element);
+            // A neutral contact keeps both shots alive. Emit the cue only on entry.
+            if (outcome == Outcome::Neutral && !thrown.firstStep && !incoming.firstStep &&
+                SDL_HasRectIntersectionFloat(&thrown.previousBox, &incoming.previousBox)) continue;
+            const SDL_FPoint at{(MidX(thrown.box) + MidX(incoming.box)) * 0.5f,
+                                (MidY(thrown.box) + MidY(incoming.box)) * 0.5f};
             PlayClash(incoming.element, *thrown.element, outcome);
-            Flash(outcome, {MidX(thrown.box), MidY(thrown.box)});
+            Flash(outcome, at);
+            const auto style = Art::CombinationStyle(incoming.element, *thrown.element);
+            const bool right = style == Art::ImpactStyle::FannedFire && incoming.element == Element::Wind
+                ? incoming.vx > 0.0f : thrown.vx > 0.0f;
+            if (style != Art::ImpactStyle::Clash) AddImpact(at, style, Color(thrown.element), right);
             if (outcome == Outcome::Neutral) continue;
-            const bool steam = (incoming.element == Element::Fire && thrown.element == Element::Water) ||
-                               (incoming.element == Element::Water && thrown.element == Element::Fire);
-            AddImpact({MidX(thrown.box), MidY(thrown.box)}, steam ? Art::ImpactStyle::Steam : Art::StyleFor(thrown.element),
-                      Color(thrown.element), thrown.vx > 0.0f);
-            const SDL_FPoint at{MidX(thrown.box), MidY(thrown.box)};
             AddSpill(at, *thrown.element, true, map);
             if (incoming.element) AddSpill(at, *incoming.element, false, map);
             if ((thrown.element == Element::Wind || incoming.element == Element::Wind) &&
@@ -312,22 +317,30 @@ void Battle::StepShots(float dt, Player& player, const TileMap& map, float wind)
             }
         }
     }
+    for (auto& shot : shots) shot.firstStep = false;
     std::erase_if(shots, [](const Shot& shot) { return !shot.alive; });
 }
 
-void Battle::Strike(Player& player, const TileMap& map) {
+void Battle::Strike(Player& player, Element element, const TileMap& map) {
     const auto attack = SwingBox(player);
     for (auto& enemy : enemies) {
         if (enemy.hp > 0 && SDL_HasRectIntersectionFloat(&attack, &enemy.box)) {
-            HitEnemy(enemy, true, selected, player, map);
+            HitEnemy(enemy, true, element, player, map);
             return;
         }
     }
     for (auto& shot : shots) {
         if (!shot.alive || shot.friendly || !SDL_HasRectIntersectionFloat(&attack, &shot.box)) continue;
-        const auto outcome = ResolveElementContest(shot.element, selected);
-        PlayClash(shot.element, selected, outcome);
-        Flash(outcome, {MidX(shot.box), MidY(shot.box)});
+        const auto outcome = ResolveElementContest(shot.element, element);
+        PlayClash(shot.element, element, outcome);
+        const SDL_FPoint at{MidX(shot.box), MidY(shot.box)};
+        Flash(outcome, at);
+        if (shot.element) {
+            const auto style = Art::CombinationStyle(shot.element, element);
+            const bool right = style == Art::ImpactStyle::FannedFire && shot.element == Element::Wind
+                ? shot.vx > 0.0f : player.IsFacingRight();
+            AddImpact(at, style, Color(element), right);
+        }
         if (outcome == Outcome::Counter || outcome == Outcome::Same) shot.alive = false;
         if (outcome == Outcome::Same || outcome == Outcome::Backfire)
             player.TakeDamage(outcome == Outcome::Same ? 25 : 50, MidX(shot.box));
@@ -611,11 +624,14 @@ void Battle::Render(Renderer& renderer, const Camera& camera, const Player& play
             pose.motion = enemy.severed ? Art::Motion::Severed : Art::Motion::Defeated;
             pose.progress = enemy.defeatTime / 0.70f;
         } else if (enemy.windup > 0.0f) {
-            pose.motion = Art::Motion::Windup;
+            pose.motion = enemy.kind == Archer ? Art::Motion::BowDraw
+                                              : enemy.kind == Caster ? Art::Motion::CastGather : Art::Motion::Windup;
             pose.progress = 1.0f - enemy.windup / (boss ? 0.8f : 0.46f);
         } else if (enemy.actionTime > 0.0f) {
-            pose.motion = enemy.actionArt == Art::WeaponEffect::Slash ? Art::Motion::Strike : Art::Motion::Throw;
-            pose.progress = 1.0f - enemy.actionTime / 0.28f;
+            const float recovery = 1.0f - enemy.actionTime / 0.28f;
+            pose.motion = enemy.actionArt == Art::WeaponEffect::Arrow ? Art::Motion::BowLoose
+                : enemy.actionArt == Art::WeaponEffect::Orb ? Art::Motion::CastRelease : Art::Motion::Strike;
+            pose.progress = pose.motion == Art::Motion::Strike ? std::lerp(Art::BladeContact, 1.0f, recovery) : recovery;
         } else if (enemy.hurtTime > 0.0f || enemy.opening > 0.0f) {
             pose.motion = Art::Motion::Hurt;
             pose.progress = 1.0f - enemy.hurtTime / 0.18f;
@@ -632,7 +648,7 @@ void Battle::Render(Renderer& renderer, const Camera& camera, const Player& play
                              visualTime, std::min(1.0f, enemy.mudTime * 3.0f), 0.56f);
         if (pose.motion == Art::Motion::Strike)
             Art::DrawEnemyStrike(renderer, camera, {MidX(box), MidY(box)}, boss ? 83.0f : 63.0f,
-                                 pose.right, pose.progress, enemy.element, color, effectSprites);
+                                 pose.right, 1.0f - enemy.actionTime / 0.28f, enemy.element, color, effectSprites);
         if (enemy.hp <= 0) continue;
         if (enemy.windup > 0.0f) {
             if (boss)

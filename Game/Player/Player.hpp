@@ -15,9 +15,9 @@ class Player {
         void ReadInput(const Input& input);   // once per frame
         void Update(float dt, const TileMap& map, float speedScale = 1.0f, float wind = 0.0f, bool swimming = false);                // fixed step
         void Render(Renderer& renderer,const Camera& camera);
-        void PlayAttack(Art::Motion motion);
         bool BeginThrow(Element element);
-        bool IsThrowing() const;
+        bool BeginStrike(Element element);
+        std::optional<Element> TakeStrike();
         struct ReleasedThrow { SDL_FPoint hand; Element element; bool right; };
         std::optional<ReleasedThrow> TakeThrow();
         void Restart();
@@ -46,6 +46,9 @@ class Player {
         }
 
     private:
+        bool BeginAttack(Art::Motion motion, Element element);
+        bool IsAttacking() const;
+        bool AtContact(Art::Motion motion, float contact) const;
         void ResolveX(const TileMap& map);
         void ResolveY(const TileMap& map);
         void TickTimers(float dt);
@@ -57,8 +60,8 @@ class Player {
         SDL_FRect Hurtbox() const; //smaller thaan the sprite : firer haazards 
 
         SDL_FRect rect;
-        std::optional<Element> throwElement;
-        bool throwReleased = false;
+        std::optional<Element> attackElement;
+        bool attackReleased = false;
         Art::Motion action = Art::Motion::Idle;
         float animationClock = 0.0f;
         float actionTime = 0.0f;

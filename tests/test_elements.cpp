@@ -1,5 +1,6 @@
-#include "Game/Elements.hpp"
+#include "Game/Art/ElementReaction.hpp"
 
+#include <array>
 #include <iostream>
 #include <string_view>
 
@@ -40,6 +41,28 @@ int main() {
     if (ResolveElementContest(std::nullopt, std::nullopt) != Outcome::Neutral) {
         std::cerr << "Void against Void should be neutral\n";
         passed = false;
+    }
+    using Art::ImpactStyle;
+    constexpr std::array reactions{
+        ImpactStyle::Steam, ImpactStyle::FannedFire, ImpactStyle::Plasma, ImpactStyle::MoltenClods,
+        ImpactStyle::MistVortex, ImpactStyle::ChargedWater, ImpactStyle::MudSpray,
+        ImpactStyle::ThunderVortex, ImpactStyle::DustSpiral, ImpactStyle::GroundedSparks,
+    };
+    std::size_t pair = 0;
+    for (std::size_t a = 0; a < std::size(elements); ++a) {
+        if (Art::CombinationStyle(elements[a], elements[a]) != Art::StyleFor(elements[a]) ||
+            Art::CombinationStyle(std::nullopt, elements[a]) != ImpactStyle::Clash) {
+            std::cerr << "Unexpected same-element or Void visual at " << a << '\n';
+            passed = false;
+        }
+        for (std::size_t b = a + 1; b < std::size(elements); ++b) {
+            const auto expectedStyle = reactions[pair++];
+            if (Art::CombinationStyle(elements[a], elements[b]) != expectedStyle ||
+                Art::CombinationStyle(elements[b], elements[a]) != expectedStyle) {
+                std::cerr << "Unexpected reaction in one or both orders of pair " << a << ", " << b << '\n';
+                passed = false;
+            }
+        }
     }
     return passed ? 0 : 1;
 }

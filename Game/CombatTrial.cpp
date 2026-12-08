@@ -65,6 +65,7 @@ void CombatTrial::Update(float dt, Player& player, const TileMap& map) {
         targetHp = 100;
         shotTimer = 0.0f;
         targetShotTimer = 1.4f;
+        targetRecovery = 0.0f;
         outcomeTimer = 0.0f;
         projectiles.clear();
         contacts.clear();
@@ -76,10 +77,11 @@ void CombatTrial::Update(float dt, Player& player, const TileMap& map) {
 
     for (auto& contact : contacts) contact.age += dt;
     std::erase_if(contacts, [](const Contact& contact) {
-        return contact.age >= Art::ImpactLifetime(Art::StyleFor(contact.element));
+        return contact.age >= Art::ImpactLifetime(contact.combination.value_or(Art::StyleFor(contact.element)));
     });
     shotTimer -= dt;
     targetShotTimer -= dt;
+    targetRecovery = std::max(0.0f, targetRecovery - dt);
     outcomeTimer -= dt;
     const auto& playerBox = player.GetRect();
     if (const auto release = player.TakeThrow()) {
@@ -94,9 +96,11 @@ void CombatTrial::Update(float dt, Player& player, const TileMap& map) {
         const float direction = CenterX(playerBox) < CenterX(target) ? -1.0f : 1.0f;
         projectiles.push_back({ShotBox(target, direction), 360.0f * direction, targetElement, false});
         targetShotTimer = 1.4f;
+        targetRecovery = 0.28f;
     }
 
     for (auto& projectile : projectiles) {
+        projectile.previousBox = projectile.box;
         projectile.box.x += projectile.velocity * dt;
         const bool hitTerrain = map.Touches(projectile.box, Tile::Solid);
         if (hitTerrain)
@@ -110,6 +114,7 @@ void CombatTrial::Update(float dt, Player& player, const TileMap& map) {
             ResolveBodyHit(projectile, player);
         }
     }
+    for (auto& projectile : projectiles) projectile.firstStep = false;
     std::erase_if(projectiles, [](const Projectile& projectile) { return !projectile.alive; });
 }
 
@@ -125,16 +130,19 @@ void CombatTrial::ResolveProjectiles(Player& player) {
             }
 
             const auto outcome = ResolveElementContest(incoming.element, shot.element);
+            if (outcome == Outcome::Neutral && !shot.firstStep && !incoming.firstStep &&
+                SDL_HasRectIntersectionFloat(&shot.previousBox, &incoming.previousBox)) continue;
             RecordOutcome(outcome);
-            if (outcome == Outcome::Neutral) {
-                continue;
-            }
+            const float x = (CenterX(shot.box) + CenterX(incoming.box)) * 0.5f;
+            const float y = (CenterY(shot.box) + CenterY(incoming.box)) * 0.5f;
+            const auto style = Art::CombinationStyle(incoming.element, shot.element);
+            const bool right = style == Art::ImpactStyle::FannedFire && incoming.element == Element::Wind
+                ? incoming.velocity > 0.0f : shot.velocity > 0.0f;
+            contacts.push_back({{x, y}, shot.element, 0.0f, style, right});
+            if (outcome == Outcome::Neutral) continue;
 
             shot.alive = false;
             incoming.alive = outcome == Outcome::Backfire;
-            const float x = (CenterX(shot.box) + CenterX(incoming.box)) * 0.5f;
-            const float y = CenterY(shot.box);
-            contacts.push_back({{x, y}, shot.element});
             if (outcome == Outcome::Same && WithinTiles(player.GetRect(), x, y, 2.0f)) {
                 player.TakeDamage(25, x);
             } else if (outcome == Outcome::Backfire && WithinTiles(player.GetRect(), x, y, 4.0f)) {
@@ -187,17 +195,19 @@ void CombatTrial::RecordOutcome(Outcome outcome) {
 void CombatTrial::Render(Renderer& renderer, const Camera& camera, const Player& player) const {
     if (targetHp > 0) {
         const bool windingUp = targetShotTimer > 0.0f && targetShotTimer < 0.48f;
+        const auto motion = targetRecovery > 0.0f ? Art::Motion::BowLoose
+            : windingUp ? Art::Motion::BowDraw : Art::Motion::Idle;
+        const float progress = 1.0f - (targetRecovery > 0.0f ? targetRecovery / 0.28f : targetShotTimer / 0.48f);
         Art::DrawFigure(renderer, camera, target, Art::Figure::Archer,
-                        {windingUp ? Art::Motion::Windup : Art::Motion::Idle, visualTime,
-                         1.0f - targetShotTimer / 0.48f, player.GetRect().x > target.x},
+                        {motion, visualTime, progress, player.GetRect().x > target.x},
                         elementColors[static_cast<std::size_t>(targetElement)], targetElement);
         Draw(renderer, ScreenBox({target.x, target.y - 12.0f, target.w * targetHp / 100.0f, 5.0f}, camera),
              {245, 130, 145, 255});
     }
     for (const auto& contact : contacts)
-        Art::DrawImpact(renderer, camera, contact.at, Art::StyleFor(contact.element), contact.age,
+        Art::DrawImpact(renderer, camera, contact.at, contact.combination.value_or(Art::StyleFor(contact.element)), contact.age,
                         elementColors[static_cast<unsigned>(contact.element)],
-                        static_cast<unsigned>(std::max(0.0f, contact.at.x)), true, effectSprites);
+                        static_cast<unsigned>(std::max(0.0f, contact.at.x)), contact.right, effectSprites);
     for (const auto& shot : projectiles) {
         Art::DrawProjectile(renderer, camera, shot.box, shot.velocity, visualTime, shot.element, shot.fromPlayer, effectSprites, Art::WeaponEffect::Arrow);
     }

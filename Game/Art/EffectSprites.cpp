@@ -5,6 +5,7 @@
 
 namespace Art {
 void EffectSprites::Load(Renderer& renderer) {
+    fireWindFrames.Load(renderer.GetSDLRenderer(), "Assets/Effects/fire-wind-frames.png");
     constexpr const char* weapons[] = {"arrow", "orb", "slash", "blast"};
     constexpr const char* names[] = {"fire", "water", "wind", "electric", "mud"};
     for (std::size_t i = 0; i < projectiles.size(); ++i) {
@@ -20,6 +21,7 @@ void EffectSprites::Load(Renderer& renderer) {
 }
 
 void EffectSprites::Shutdown() {
+    fireWindFrames.Destroy();
     for (auto& texture : projectiles) texture.Destroy();
     for (auto& texture : impacts) texture.Destroy();
     for (auto& weapon : enemyAttacks)

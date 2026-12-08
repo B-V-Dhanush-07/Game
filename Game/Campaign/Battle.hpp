@@ -64,12 +64,14 @@ private:
         bool friendly;
         bool alive = true;
         Art::WeaponEffect weapon = Art::WeaponEffect::Orb;
+        SDL_FRect previousBox{};
+        bool firstStep = true;
     };
 
     void UpdateEnemy(Enemy& enemy, float dt, Player& player, const TileMap& map);
     void Attack(Enemy& enemy, Player& player, const TileMap& map);
     void StepShots(float dt, Player& player, const TileMap& map, float wind);
-    void Strike(Player& player, const TileMap& map);
+    void Strike(Player& player, Element element, const TileMap& map);
     void HitEnemy(Enemy& enemy, bool melee, Element element, Player& player, const TileMap& map);
     void StepEnemyStatus(Enemy& enemy, float dt, const TileMap& map);
     void HitPlayer(Player& player, int damage, SDL_FPoint source, std::optional<Element> element, const TileMap& map);

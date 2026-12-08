@@ -177,11 +177,59 @@ Joints Animate(const Pose& pose) {
             j.weapon = -0.35f;
             break;
         }
-        case Motion::Strike:
-            j.lean = 15 * (1 - p);
-            j.hand = {33 + 14 * std::sin(p * pi), -54 + 26 * p};
-            j.backHand = {-22, -43};
-            j.weapon = std::lerp(-1.0f, 0.55f, p);
+        case Motion::Strike: {
+            const auto blend = [](Point a, Point b, float t) { return a + (b - a) * t; };
+            constexpr Point ready{20, -38}, coiled{-12, -69}, contact{44, -54}, end{27, -30};
+            if (p < 0.22f) {
+                const float load = p / 0.22f;
+                j.lean = -10 * load;
+                j.low = 6 * load;
+                j.hand = blend(ready, coiled, load);
+                j.weapon = std::lerp(-0.55f, -2.25f, load);
+            } else if (p < BladeContact) {
+                const float drive = (p - 0.22f) / (BladeContact - 0.22f);
+                j.lean = std::lerp(-10.f, 17.f, drive);
+                j.low = 6 * (1.0f - drive);
+                j.hand = blend(coiled, contact, drive);
+                j.weapon = std::lerp(-2.25f, -0.15f, drive);
+            } else {
+                const float follow = (p - BladeContact) / (1 - BladeContact);
+                const float sweep = std::sin(follow * pi);
+                j.lean = 17 * (1 - follow);
+                j.hand = blend(contact, end, follow) + Point{7 * sweep, 15 * sweep};
+                j.weapon = -0.15f + 1.08f * sweep;
+                j.low = 4.0f * sweep;
+            }
+            j.foot = {14 + 17 * std::sin(p * pi), 0};
+            j.backFoot = {-16, -3 * p};
+            j.backHand = {-18 - 9 * p, -42};
+            break;
+        }
+        case Motion::BowDraw:
+            j.lean = -4 * p;
+            j.low = 5 * p;
+            j.hand = {std::lerp(18.0f, 29.0f, p), std::lerp(-39.0f, -53.0f, p)};
+            j.backHand = {17 - 30 * p, -48 - 5 * p};
+            j.foot = {16, 0};
+            j.backFoot = {-21, 0};
+            break;
+        case Motion::BowLoose:
+            j.lean = -4 * (1 - p);
+            j.hand = {29 - 9 * p, -53 + 13 * p};
+            j.backHand = {-23 + 9 * p, -51 + 12 * p};
+            j.backFoot = {-21 + 6 * p, 0};
+            break;
+        case Motion::CastGather:
+            j.low = 9 * p;
+            j.lean = -8 * p;
+            j.hand = {20 - 4 * p, -40 - 13 * p};
+            j.backHand = {6 - 21 * p, -43 - 9 * p};
+            break;
+        case Motion::CastRelease:
+            j.lean = 16 * (1 - p);
+            j.hand = {41 - 21 * p, -55 + 15 * p};
+            j.backHand = {-25 + 7 * p, -44 + 5 * p};
+            j.backFoot = {-23 + 8 * p, 0};
             break;
         case Motion::Windup:
             j.lean = -10 * p;
@@ -227,17 +275,29 @@ void Blade(const Canvas& c, Point hand, float angle, float length, SDL_Color acc
     c.Line(hand - edge * 8, hand, 4, ink);
 }
 
-void Equipment(const Canvas& c, Figure figure, Point hand, float angle, float time, SDL_Color accent) {
+void Equipment(const Canvas& c, Figure figure, Point hand, float angle, const Pose& pose, SDL_Color accent) {
+    const float time = pose.time;
     switch (figure) {
-        case Figure::Archer:
+        case Figure::Archer: {
             c.Arc(hand + Point{-9, 0}, 27, -1.32f, 1.32f, 3, rim);
-            c.Line(hand + Point{-2, -26}, hand + Point{-2, 26}, 1, silver);
-            c.Line(hand + Point{-8, 0}, hand + Point{28, 0}, 2, accent);
+            const float tension = pose.motion == Motion::BowDraw ? pose.progress
+                : pose.motion == Motion::BowLoose ? std::sin(pose.progress * 42) * std::exp(-pose.progress * 9) * 0.12f : 0.0f;
+            const Point nock = hand + Point{-2 - 34 * tension, 0};
+            c.Line(hand + Point{-2, -26}, nock, 1.35f, silver);
+            c.Line(nock, hand + Point{-2, 26}, 1.35f, silver);
+            if (pose.motion == Motion::BowDraw) {
+                c.Line(nock, nock + Point{42, 0}, 2, accent);
+                c.Gem(nock + Point{41, 0}, 4, 2.8f, accent);
+            }
             break;
+        }
         case Figure::Caster: {
             const auto orb = hand + Point{5, -11};
-            c.Arc(orb, 11, time * 4, time * 4 + 4.6f, 2, accent);
-            c.Gem(orb, 6, 9, silver);
+            const float power = pose.motion == Motion::CastGather ? pose.progress
+                : pose.motion == Motion::CastRelease ? 0.85f * std::exp(-pose.progress * 8.0f) : 0.17f;
+            c.Glow(orb, 11 + 15 * power, 10 + 14 * power, Fade(accent, 0.28f + power * 0.49f));
+            c.Arc(orb, 7 + 7 * power, time * 8, time * 8 + 4.6f, 2, accent);
+            c.Gem(orb, 3 + 4 * power, 4 + 5 * power, silver);
             break;
         }
         case Figure::Bomber: {
@@ -446,7 +506,7 @@ void DrawFigure(Renderer& renderer, const Camera& camera, const SDL_FRect& box, 
         c.Line(head + Point{-4, 0}, head + Point{19, -2}, 2, Fade(accent, pose.progress * 0.73f));
     Limb(c, shoulder + Point{11, 4}, shoulder + Point{13 + j.hand.x * 0.21f, 16}, j.hand, 10, true);
     if (!hero || pose.motion != Motion::Throw)
-        Equipment(c, figure, j.hand, j.weapon, pose.time, accent);
+        Equipment(c, figure, j.hand, j.weapon, pose, accent);
 }
 
 void DrawProjectile(Renderer& renderer, const Camera& camera, const SDL_FRect& box,
@@ -596,15 +656,156 @@ float ImpactLifetime(ImpactStyle style) {
         case ImpactStyle::Mud: return 0.92f;
         case ImpactStyle::Fire:
         case ImpactStyle::Steam: return 1.12f;
+        case ImpactStyle::FannedFire: return 1.38f;
+        case ImpactStyle::ChargedWater: return 1.02f;
+        case ImpactStyle::MudSpray: return 1.05f;
+        case ImpactStyle::Plasma: return 0.98f;
+        case ImpactStyle::MoltenClods: return 1.26f;
+        case ImpactStyle::MistVortex: return 1.42f;
+        case ImpactStyle::ThunderVortex: return 1.08f;
+        case ImpactStyle::DustSpiral: return 1.24f;
+        case ImpactStyle::GroundedSparks: return 0.91f;
         case ImpactStyle::Blood: return 0.83f;
     }
     return 0.32f;
+}
+
+namespace {
+bool DrawMixedParticles(const Canvas& c, ImpactStyle style, float age, float p, unsigned seed) {
+    const float fade = 1 - p;
+    constexpr SDL_Color hot{255, 134, 62, 255};
+    constexpr SDL_Color whiteHot{255, 247, 210, 255};
+    constexpr SDL_Color coolMist{179, 233, 237, 255};
+    constexpr SDL_Color dust{205, 155, 99, 255};
+    switch (style) {
+        case ImpactStyle::Plasma: {
+            c.Glow({}, 24 + 51 * p, 19 + 31 * p, Fade(hot, fade * 0.8f));
+            c.Glow({}, 11 + 12 * p, 10 + 9 * p, Fade(whiteHot, fade));
+            for (int i = 0; i < 6; ++i) {
+                const float angle = i * 1.047f + age * 3;
+                const Point root = Polar(7 + 26 * p, angle);
+                const Point fork = Polar(24 + 46 * p, angle + 0.25f * std::sin(age * 41 + i));
+                const Point tip = Polar(40 + 80 * p, angle - 0.17f);
+                c.Line(root, fork, 6, Fade(hot, fade * 0.4f));
+                c.Line(root, fork, 1.6f, Fade(whiteHot, fade));
+                c.Line(fork, tip, 1.2f, Fade(whiteHot, fade * 0.75f));
+            }
+            return true;
+        }
+        case ImpactStyle::MoltenClods:
+            for (int i = 0; i < 13; ++i) {
+                const float dx = static_cast<int>((seed + i * 29u) % 111u) - 55.0f;
+                const float thrust = 39.0f + (i * 19) % 73;
+                const Point rock{p * dx * 1.6f, -p * thrust + p * p * 114};
+                const float size = (4.5f + i % 4) * (1 - p * 0.55f);
+                c.Glow(rock, size * 2.1f, size * 1.6f, Fade(hot, fade * 0.76f));
+                c.Gem(rock, size, size * 0.85f, Fade({105, 54, 38, 255}, fade));
+                c.Line(rock + Point{-1, -size * 0.6f}, rock + Point{size * 0.6f, 1}, 1.4f,
+                       Fade(whiteHot, fade * fade));
+                c.Glow(rock + Point{-dx * 0.07f, -14 * p}, size * 2.1f, size * 2.0f,
+                       Fade({111, 97, 94, 255}, fade * 0.31f));
+            }
+            return true;
+        case ImpactStyle::MistVortex:
+        case ImpactStyle::DustSpiral: {
+            const bool mist = style == ImpactStyle::MistVortex;
+            const SDL_Color tint = mist ? coolMist : dust;
+            for (int i = 0; i < 15; ++i) {
+                const float angle = i * 0.83f + age * (mist ? 6.4f : 10.0f);
+                const float spread = p * (38 + i * 3.5f);
+                const Point bead{spread * std::cos(angle), spread * std::sin(angle) * 0.42f -
+                                                            p * (mist ? 40.0f : 29.0f)};
+                c.Glow(bead, 9 + p * 15, 7 + p * 10, Fade(tint, fade * (mist ? 0.44f : 0.30f)));
+                if (mist)
+                    c.Line(bead, bead + Point{3 * std::sin(angle), -6 * fade}, 1.7f, Fade(silver, fade * 0.82f));
+                else
+                    c.Gem(bead, 3 * fade + 0.4f, 2 * fade + 0.4f, Fade(dust, fade * 0.83f));
+            }
+            c.Arc({0, -p * 18}, 10 + p * 54, age * 5, age * 5 + 2.7f, 2,
+                  Fade(tint, fade * 0.67f));
+            return true;
+        }
+        case ImpactStyle::ThunderVortex:
+            for (int i = 0; i < 5; ++i) {
+                const float angle = i * 1.7f + age * 12;
+                const Point eye{2 * std::sin(angle), -8.0f * i - p * 25};
+                const float radius = 16 + p * (28 + i * 8);
+                c.Arc(eye, radius, angle, angle + 2.2f, 2.4f,
+                      Fade({179, 220, 190, 255}, fade * 0.58f));
+                const Point bend = eye + Polar(radius * 0.57f, angle + 0.2f);
+                c.Line(eye, bend, 2.6f, Fade({255, 216, 101, 255}, fade));
+                c.Line(bend, eye + Polar(radius, angle - 0.28f), 1.5f, Fade(whiteHot, fade));
+            }
+            return true;
+        case ImpactStyle::GroundedSparks:
+            c.Glow({0, 10 * p}, 32 + 43 * p, 10 + 2 * p, Fade({255, 195, 77, 255}, fade * 0.52f));
+            for (int i = 0; i < 12; ++i) {
+                const float direction = i % 2 == 0 ? -1.0f : 1.0f;
+                const float distance = direction * (7 + (i * 27) % 89) * p;
+                const Point chip{distance, 9 * p - 4 * std::sin(i + age * 21)};
+                c.Line(chip, chip + Point{-direction * (6 + 10 * fade), 5}, 2, Fade(whiteHot, fade));
+                c.Gem(chip + Point{0, 7}, 3 + i % 3, 3, Fade(dust, fade));
+            }
+            return true;
+        default: return false;
+    }
+}
 }
 
 void DrawImpact(Renderer& renderer, const Camera& camera, Point origin, ImpactStyle style,
                 float age, SDL_Color accent, unsigned seed, bool right, const EffectSprites* sprites) {
     const float p = std::clamp(age / ImpactLifetime(style), 0.0f, 1.0f);
     const float fade = 1.0f - p;
+    if (style >= ImpactStyle::Plasma) {
+        const Canvas c(renderer, camera, origin, 1.0f, right);
+        if (DrawMixedParticles(c, style, age, p, seed)) return;
+    }
+    if (style == ImpactStyle::FannedFire) {
+        const Canvas c(renderer, camera, origin, 1, right);
+        c.Glow({32 * p, -10 * p}, 29 + 119 * p, 23 + 17 * p,
+               Fade({255, 108, 38, 255}, fade * 0.55f));
+        if (sprites && sprites->FireWindFrames().Get()) {
+            const auto& atlas = sprites->FireWindFrames();
+            constexpr float frames = 6;
+            const float cell = atlas.GetWidth() / frames;
+            constexpr float starts[] = {0.0f, 0.075f, 0.18f, 0.34f, 0.65f, 0.91f, 1.38f};
+            int stage = 0;
+            while (stage < 5 && age >= starts[stage + 1]) ++stage;
+            const auto drawStage = [&](int index, float opacity) {
+                constexpr float width = 302;
+                const float hotspot = width * 50.0f / 540.0f;
+                const float height = width * atlas.GetHeight() / cell;
+                const SDL_FRect source{cell * index, 0, cell, static_cast<float>(atlas.GetHeight())};
+                const SDL_FRect dest{origin.x - camera.x - (right ? hotspot : width - hotspot),
+                                     origin.y - camera.y - height * 0.54f, width, height};
+                SDL_SetTextureAlphaModFloat(atlas.Get(), opacity);
+                renderer.DrawTexture(atlas, dest, &source, right ? SDL_FLIP_NONE : SDL_FLIP_HORIZONTAL);
+            };
+            const float blend = std::clamp((age - starts[stage]) / (starts[stage + 1] - starts[stage]), 0.0f, 1.0f);
+            drawStage(stage, fade * std::min(1.0f, (1 - blend) * 2.0f));
+            if (stage < 5 && blend > 0.55f)
+                drawStage(stage + 1, fade * (blend - 0.55f) * 1.85f);
+            SDL_SetTextureAlphaModFloat(atlas.Get(), 1.0f);
+        }
+        for (int i = 0; i < 16; ++i) {
+            const float streak = 18.0f + (seed + i * 67) % 143;
+            const Point ember{p * streak, -p * (11 + (i * 29) % 44) + std::sin(p * 5 + i) * p * 14};
+            c.Line(ember, ember + Point{12 * fade, -1.5f}, 1.1f + 2 * fade,
+                   Fade({255, 184, 93, 255}, fade * (0.5f + 0.04f * (i % 7))));
+            if (p < 0.62f)
+                c.Glow(ember, 7 + 12 * p, 8 + 10 * p, Fade({249, 98, 28, 255}, (0.62f - p) * 0.5f));
+        }
+        return;
+    }
+    if (style == ImpactStyle::ChargedWater || style == ImpactStyle::MudSpray) {
+        const auto layer = style == ImpactStyle::ChargedWater ? ImpactStyle::Electric : ImpactStyle::Mud;
+        const SDL_Color wet = {87, 173, 243, 255};
+        DrawImpact(renderer, camera, origin, ImpactStyle::Water, age, wet, seed, right, sprites);
+        DrawImpact(renderer, camera, origin + Point{0, -12 * p}, layer, age * 0.8f,
+                   style == ImpactStyle::ChargedWater ? elementalLight[3] : elementalLight[4],
+                   seed + 31, right, sprites);
+        return;
+    }
     if (sprites && static_cast<unsigned>(style) <= static_cast<unsigned>(ImpactStyle::Mud)) {
         constexpr float size[] = {104, 117, 126, 104, 96};
         const auto index = static_cast<unsigned>(style);
