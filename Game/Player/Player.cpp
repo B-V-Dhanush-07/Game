@@ -53,7 +53,7 @@ void Player::ReadInput(const Input& input){
     }
 
     //While pushed back we do not turn around.
-    if(inputLockTimer <= 0.0f && !IsAttacking()){
+    if(inputLockTimer <= 0.0f && dashTime == 0 && wallJumpLock == 0 && !IsAttacking()){
         if(moveInput > 0.0f){
             facingRight = true;
         }
@@ -66,6 +66,8 @@ void Player::ReadInput(const Input& input){
         jumpBufferTimer = jumpBufferTime;   // remember the press for 0.1 s
     }
     jumpHeld = input.IsKeyDown(SDLK_SPACE);
+    dashPressed |= input.IsKeyPressed(SDLK_LSHIFT) || input.IsKeyPressed(SDLK_RSHIFT) ||
+                   input.IsKeyPressed(SDLK_X);
 }
 
 void Player::TickTimers(float dt){
@@ -87,41 +89,7 @@ void Player::Update(float dt, const TileMap& map, float speedScale, float wind, 
     if (health.IsDead()) {
         return;
     }
-    velX = knockbackTimer > 0.0f ? knockbackVelX : moveInput * runSpeed * speedScale * (mudTimer > 0.0f ? 0.30f : 1.0f) + wind;
-    if (inputLockTimer > 0.0f && knockbackTimer <= 0.0f) {
-        velX = 0.0f;
-    }
-
-    // Timers
-    if(onGround){
-        coyoteTimer = coyoteTime;
-    }
-    else{
-        coyoteTimer -= dt;
-    }
-    
-    jumpBufferTimer -= dt;
-
-    // Jump: buffered press + still within coyote time
-    if(inputLockTimer <= 0.0f && mudTimer <= 0.0f && jumpBufferTimer > 0.0f && coyoteTimer > 0.0f){
-        velY = -jumpSpeed;
-        onGround = false;
-        coyoteTimer = 0.0f;
-        jumpBufferTimer = 0.0f;
-    }
-
-    // Variable jump height: releasing early caps the upward speed
-    if(!jumpHeld && velY < -jumpSpeed * 0.5f){
-        velY = -jumpSpeed * 0.5f;
-    }
-
-    // Gravity and movement
-    if (swimming) {
-        const float desired = jumpHeld ? -290.0f : 150.0f;
-        velY += std::clamp(desired - velY, -980.0f * dt, 980.0f * dt);
-    } else {
-        velY += gravity * dt;
-    }
+    const bool dashing = StepLocomotion(dt, map, speedScale, wind, swimming);
 
     const float oldFeet = rect.y + rect.h;
     const float startX = rect.x;
@@ -137,6 +105,7 @@ void Player::Update(float dt, const TileMap& map, float speedScale, float wind, 
         }
     }
     ResolveX(map);
+    if (dashing && velX == 0) dashTime = 0;
 
     const bool wasSupported = onGround && velY >= 0.0f;
     const float feetBeforeFall = rect.y + rect.h;
@@ -158,6 +127,11 @@ void Player::Update(float dt, const TileMap& map, float speedScale, float wind, 
             }
         }
     }
+    if (onGround) {
+        airJumpAvailable = true;
+        airDashAvailable = true;
+        wallSliding = false;
+    }
     if (!wasGrounded && onGround && oldVerticalSpeed > 280.0f && actionTime <= 0.0f) {
         action = Art::Motion::Land;
         actionTime = actionDuration = 0.15f;
@@ -168,6 +142,82 @@ void Player::Update(float dt, const TileMap& map, float speedScale, float wind, 
     if (rect.y > map.PixelHeight() + pitMargin) {
         Die();
     }
+}
+
+bool Player::StepLocomotion(float dt, const TileMap& map, float speedScale, float wind, bool swimming) {
+    dashCooldown = std::max(0.0f, dashCooldown - dt);
+    wallJumpLock = std::max(0.0f, wallJumpLock - dt);
+    coyoteTimer = onGround ? coyoteTime : std::max(0.0f, coyoteTimer - dt);
+    wallSliding = false;
+
+    const bool canSteer = inputLockTimer <= 0 && knockbackTimer <= 0;
+    const bool canUseMoves = canSteer && mudTimer <= 0 && !swimming;
+    if (!canUseMoves) dashTime = 0;
+    if (dashPressed && canUseMoves && dashCooldown == 0 && wallJumpLock == 0 &&
+        !IsAttacking() && (onGround || airDashAvailable)) {
+        if (!onGround) airDashAvailable = false;
+        dashTime = dashDuration;
+        dashCooldown = dashRecovery;
+    }
+    dashPressed = false;
+    if (dashTime > 0) {
+        velX = facingRight ? dashSpeed : -dashSpeed;
+        // Maintain floor contact on a ground dash as the tile solver samples the next position.
+        velY = onGround ? 1.0f : 0.0f;
+        dashTime = std::max(0.0f, dashTime - dt);
+        jumpBufferTimer = std::max(0.0f, jumpBufferTimer - dt);
+        return true;
+    }
+
+    if (knockbackTimer > 0) {
+        velX = knockbackVelX;
+    } else if (!canSteer) {
+        velX = 0;
+    } else if (wallJumpLock == 0) {
+        const float target = moveInput * runSpeed * speedScale * (mudTimer > 0 ? 0.30f : 1.0f) + wind;
+        const float step = (moveInput == 0 ? 5800.0f : 4200.0f) * dt;
+        velX += std::clamp(target - velX, -step, step);
+    }
+
+    const int wall = canUseMoves && !onGround && wallJumpLock == 0 ? InputWall(map) : 0;
+    if (canUseMoves && jumpBufferTimer > 0) {
+        float launch = 0;
+        if (coyoteTimer > 0) {
+            launch = jumpSpeed;
+        } else if (wall != 0) {
+            launch = 1020.0f;
+            velX = -wall * 585.0f;
+            facingRight = wall < 0;
+            wallJumpLock = 0.15f;
+        } else if (airJumpAvailable) {
+            launch = 925.0f;
+            airJumpAvailable = false;
+        }
+        if (launch > 0) {
+            velY = -launch;
+            onGround = false;
+            coyoteTimer = jumpBufferTimer = 0;
+        }
+    }
+    jumpBufferTimer = std::max(0.0f, jumpBufferTimer - dt);
+
+    if (swimming) {
+        const float desired = jumpHeld ? -290.0f : 150.0f;
+        velY += std::clamp(desired - velY, -980.0f * dt, 980.0f * dt);
+    } else {
+        if (canSteer && !jumpHeld && velY < -jumpSpeed * 0.5f) velY = -jumpSpeed * 0.5f;
+        wallSliding = wall != 0 && wallJumpLock == 0 && velY >= 0;
+        velY = std::min(velY + gravity * dt, wallSliding ? 175.0f : 1500.0f);
+    }
+    return false;
+}
+
+int Player::InputWall(const TileMap& map) const {
+    if (moveInput == 0) return 0;
+    const bool right = moveInput > 0;
+    const SDL_FRect probe{right ? rect.x + rect.w : rect.x - 2.0f, rect.y + 8.0f,
+                          2.0f, rect.h - 27.0f};
+    return map.Touches(probe, Tile::Solid) ? (right ? 1 : -1) : 0;
 }
 
 void Player::ResolveX(const TileMap& map){
@@ -257,6 +307,7 @@ bool Player::TakeDamage(int amount, float sourceX) {
         OnHeartLost();
         return false;
     }
+    dashTime = wallJumpLock = 0;
     action = Art::Motion::Hurt;
     actionTime = actionDuration = 0.25f;
     invulnTimer = hitInvulnTime;
@@ -331,6 +382,9 @@ void Player::Respawn(){
     onGround = false;
     coyoteTimer = 0.0f;
     jumpBufferTimer = 0.0f;
+    dashPressed = wallSliding = false;
+    dashTime = dashCooldown = wallJumpLock = 0;
+    airDashAvailable = airJumpAvailable = true;
     knockbackTimer = 0.0f;
     inputLockTimer = 0.0f;
     actionTime = 0.0f;
@@ -343,6 +397,11 @@ void Player::Render(Renderer& renderer, const Camera& camera) {
     if (health.IsDead() || actionTime > 0.0f) {
         pose.motion = action;
         pose.progress = 1.0f - actionTime / actionDuration;
+    } else if (dashTime > 0) {
+        pose.motion = Art::Motion::Dash;
+        pose.progress = 1.0f - dashTime / dashDuration;
+    } else if (wallSliding) {
+        pose.motion = Art::Motion::WallSlide;
     } else if (!onGround) {
         pose.motion = velY < 0.0f ? Art::Motion::Rise : Art::Motion::Fall;
     } else if (std::abs(velX) > 25.0f) {

@@ -23,6 +23,7 @@ class Player {
         void Restart();
         void StartSection(bool resetHealth);
         void PlaceAt(float centerX, float floorY);
+        float HorizontalSpeed() const { return velX; }
         bool IsFacingRight() const { return facingRight; }
 
         // Small damage. Ignored while invulnerable. sourceX = world X of whatever hurt us, so the pushback goes away from it
@@ -49,6 +50,8 @@ class Player {
         bool BeginAttack(Art::Motion motion, Element element);
         bool IsAttacking() const;
         bool AtContact(Art::Motion motion, float contact) const;
+        bool StepLocomotion(float dt, const TileMap& map, float speedScale, float wind, bool swimming);
+        int InputWall(const TileMap& map) const;
         void ResolveX(const TileMap& map);
         void ResolveY(const TileMap& map);
         void TickTimers(float dt);
@@ -81,6 +84,14 @@ class Player {
         bool  onGround = false;
         bool  facingRight = true;
 
+        bool dashPressed = false;
+        bool airJumpAvailable = true;
+        bool airDashAvailable = true;
+        bool wallSliding = false;
+        float dashTime = 0.0f;
+        float dashCooldown = 0.0f;
+        float wallJumpLock = 0.0f;
+
         float coyoteTimer = 0.0f;
         float jumpBufferTimer = 0.0f;
 
@@ -97,7 +108,10 @@ class Player {
         static constexpr float gravity        = 2400.0f;
         static constexpr float jumpSpeed      = 1200.0f;
         static constexpr float coyoteTime     = 0.1f;
-        static constexpr float jumpBufferTime = 0.1f;
+        static constexpr float jumpBufferTime = 0.12f;
+        static constexpr float dashDuration = 0.17f;
+        static constexpr float dashSpeed = 1050.0f;
+        static constexpr float dashRecovery = 0.9f;
 
         // Hazards and health (values from Game_logic.md section 12)
         static constexpr int   hazardDamage    = 25;

@@ -201,7 +201,7 @@ void Game::apply(MenuAction action) {
 }
 
 void Game::loadPreferences() {
-    char* directory = SDL_GetPrefPath("ShadowWorld", "ShadowWorld");
+    char* directory = SDL_GetPrefPath("ShadowWorld", "CampaignPlaytest");
     if (!directory) return;
     preferencesPath = std::string(directory) + "preferences.txt";
     SDL_free(directory);
@@ -239,7 +239,8 @@ void Game::update(float dt) {
     const float width = ViewW / zoom;
     const float height = ViewH / zoom;
     const float followDt = p.x < camera.x - width * 0.3f || p.x > camera.x + width ? 1.0f : dt;
-    camera.Follow(p.x + p.w * 0.5f, p.y + p.h * 0.5f, width, height,
+    const float ahead = std::clamp(player.HorizontalSpeed() * 0.12f, -98.0f, 98.0f);
+    camera.Follow(p.x + p.w * 0.5f + ahead, p.y + p.h * 0.5f, width, height,
                   map.PixelWidth(), map.PixelHeight(), followDt);
 }
 

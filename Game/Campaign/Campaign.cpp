@@ -67,7 +67,7 @@ struct CampaignSave {
 };
 
 std::string ProgressPath() {
-    char* directory = SDL_GetPrefPath("ShadowWorld", "ShadowWorld");
+    char* directory = SDL_GetPrefPath("ShadowWorld", "CampaignPlaytest");
     if (!directory) return {};
     const std::string path = std::string(directory) + "progress.txt";
     SDL_free(directory);

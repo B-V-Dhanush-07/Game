@@ -12,7 +12,7 @@ namespace Art {
 class EffectSprites;
 enum class WeaponEffect { Arrow, Orb, Slash, Blast };
 enum class Figure { Hero, Blade, Archer, Caster, Bomber, Shield, Warden, BellPriest, Vayun };
-enum class Motion { Idle, Run, Rise, Fall, Land, Throw, Strike, Windup, BowDraw, BowLoose, CastGather, CastRelease, Hurt, Defeated, Severed };
+enum class Motion { Idle, Run, Rise, Fall, Dash, WallSlide, Land, Throw, Strike, Windup, BowDraw, BowLoose, CastGather, CastRelease, Hurt, Defeated, Severed };
 struct Pose {
     Motion motion = Motion::Idle;
     float time = 0.0f;

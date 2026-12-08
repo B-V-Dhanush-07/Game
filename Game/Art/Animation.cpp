@@ -143,6 +143,21 @@ Joints Animate(const Pose& pose) {
             j.hand = {33, -55};
             j.backHand = {-32, -53};
             break;
+        case Motion::Dash:
+            j.lean = 25;
+            j.low = 12;
+            j.hand = {30, -45};
+            j.backHand = {-27, -34};
+            j.foot = {23, -5};
+            j.backFoot = {-39, -9};
+            break;
+        case Motion::WallSlide:
+            j.lean = 12;
+            j.hand = {34, -60};
+            j.backHand = {-10, -41};
+            j.foot = {24, -16};
+            j.backFoot = {3, -3};
+            break;
         case Motion::Land:
             j.low = 13 * (1 - p);
             j.lean = 9 * (1 - p);
@@ -481,7 +496,17 @@ void DrawFigure(Renderer& renderer, const Camera& camera, const SDL_FRect& box, 
     const Point shoulder{j.lean, -64 + j.low + heavy};
     const Point head = shoulder + Point{hunched ? 5.0f : 1.0f, -11};
     const float flutter = std::sin(pose.time * 11.0f) * 6.0f;
-    const float trail = pose.motion == Motion::Run ? 21.0f : 0.0f;
+    const float trail = pose.motion == Motion::Dash ? 43.0f : pose.motion == Motion::Run ? 21.0f : 0.0f;
+    if (pose.motion == Motion::Dash || pose.motion == Motion::Land || pose.motion == Motion::WallSlide) {
+        for (int i = 0; i < 6; ++i) {
+            const float phase = std::fmod(pose.time * 7.0f + i * 0.19f, 1.0f);
+            const bool onWall = pose.motion == Motion::WallSlide;
+            const float fade = (1 - phase) * (pose.motion == Motion::Land ? 1 - pose.progress : 1);
+            const Point origin = onWall ? Point{28 + i * 2.0f, -42 + phase * 31}
+                : Point{-12 - phase * (pose.motion == Motion::Dash ? 84.0f : 42.0f), -3 - phase * 12 - i * 2.0f};
+            c.Glow(origin, 7 + phase * 10, 3 + phase * 4, Fade({168, 188, 189, 255}, fade * 0.38f));
+        }
+    }
 
     if (hero || boss || figure == Figure::Caster) {
         const Point tail = shoulder + Point{-31 - trail, 41 + flutter};
