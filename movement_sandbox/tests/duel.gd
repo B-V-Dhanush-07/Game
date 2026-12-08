@@ -22,6 +22,7 @@ func _run() -> void:
 		for player in range(5):
 			_check(DUEL.contest(enemy, player) == int(expected[enemy][player]), "Ordered matchup")
 	var sandbox = SANDBOX.instantiate()
+	sandbox.profile_path = ""
 	root.add_child(sandbox)
 	sandbox._toggle_duel()
 	await _ticks(30)

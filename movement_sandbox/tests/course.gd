@@ -17,6 +17,7 @@ func _check(condition: bool, message: String) -> void:
 
 func _run() -> void:
 	var sandbox = SANDBOX.instantiate()
+	sandbox.profile_path = ""
 	root.add_child(sandbox)
 	sandbox._toggle_course()
 	await _ticks(5)

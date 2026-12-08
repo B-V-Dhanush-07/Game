@@ -29,6 +29,7 @@ var shot := Vector2.ZERO
 var shot_dir := 1.0
 var shot_element := 0
 var shot_left := 0.0
+var gust_cooldown := 0.0
 
 static func contest(enemy: int, player: int) -> int:
 	return MATCHUPS[enemy][player]
@@ -42,9 +43,17 @@ func act(kind: StringName) -> void:
 	attack_left = 0.34
 	released = false
 
+func gust() -> void:
+	if gust_cooldown > 0 or attack_left > 0 or hp <= 0:
+		return
+	act(&"gust")
+	attack_element = 2
+	gust_cooldown = 1.8
+
 func tick(delta: float) -> void:
 	if hp <= 0:
 		return
+	gust_cooldown = maxf(0, gust_cooldown - delta)
 	if attack_left > 0:
 		attack_left = maxf(0, attack_left - delta)
 		if attack_left <= 0.20 and not released:
@@ -57,9 +66,9 @@ func tick(delta: float) -> void:
 				shot_left = 1.0
 			else:
 				var offset := foe - hero.global_position
-				var reach := 76 if attack_kind == &"dash_slash" else 56
+				var reach := 110 if attack_kind == &"gust" else 76 if attack_kind == &"dash_slash" else 56
 				if absf(offset.y) < 36 and offset.x * attack_direction >= 0 and absf(offset.x) < reach:
-					_hit(attack_element, 50)
+					_hit(attack_element, 34 if attack_kind == &"gust" else 50)
 	if shot_live:
 		var next := shot + Vector2(shot_dir * 490 * delta, 0)
 		var ray := PhysicsRayQueryParameters2D.create(shot, next, 1)
@@ -124,7 +133,7 @@ func _draw() -> void:
 		var angle := (0.34 - attack_left) * 6.0 - 1.3
 		var center := hero.global_position + Vector2(attack_direction * 15, -4)
 		var start := angle if attack_direction > 0 else PI - angle - 0.6
-		draw_arc(center, 28, start, start + 0.6, 10, COLORS[attack_element], 3, true)
+		draw_arc(center, 52 if attack_kind == &"gust" else 28, start, start + 0.6, 10, COLORS[attack_element], 3, true)
 	var label := "HP %d   |   %s   |   Enemy %d   |   1–5 element   J throw   K blade   Dash + K slash" % [hp, NAMES[element], foe_hp]
 	if hp == 0:
 		label = "Defeated. Press R to retry."

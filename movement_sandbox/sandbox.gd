@@ -1,5 +1,6 @@
 extends Node2D
 
+const PROGRESS = preload("res://progress.gd")
 const FOREST = preload("res://forest.gd")
 const COURSE = preload("res://course.gd")
 const DUEL = preload("res://duel.gd")
@@ -10,9 +11,11 @@ const TERRAIN := [
 	Rect2(590, 424, 36, 131), Rect2(720, 365, 36, 190),
 	Rect2(872, 432, 185, 23), Rect2(1080, 220, 40, 335),
 ]
-const BUTTONS := [&"left", &"right", &"dash", &"jump", &"pause", &"course", &"combat", &"throw", &"blade", &"element", &"reset"]
-const LABELS := ["LEFT", "RIGHT", "DASH", "JUMP", "PAUSE", "COURSE", "DUEL", "THROW", "BLADE", "ELEMENT", "RESET"]
+const BUTTONS := [&"left", &"right", &"dash", &"jump", &"pause", &"course", &"combat", &"throw", &"blade", &"element", &"reset", &"charm", &"skill"]
+const LABELS := ["LEFT", "RIGHT", "DASH", "JUMP", "PAUSE", "COURSE", "DUEL", "THROW", "BLADE", "ELEMENT", "RESET", "CHARM", "GUST"]
 
+@export var profile_path := "user://forest_profile.cfg"
+var profile
 var duel
 var course
 var forest = FOREST.new()
@@ -25,6 +28,8 @@ var ignore_keyboard := false
 
 func _ready() -> void:
 	add_child(forest)
+	profile = PROGRESS.new(profile_path)
+	profile.load_progress()
 	_bind(&"left", KEY_A, 0, JOY_BUTTON_DPAD_LEFT)
 	_bind(&"right", KEY_D, 0, JOY_BUTTON_DPAD_RIGHT)
 	_bind(&"jump", KEY_SPACE, 0, JOY_BUTTON_A)
@@ -33,6 +38,8 @@ func _ready() -> void:
 	_bind(&"reset", KEY_R)
 	_bind(&"combat", KEY_C)
 	_bind(&"course", KEY_V)
+	_bind(&"charm", KEY_P)
+	_bind(&"skill", KEY_L)
 	_bind(&"throw", KEY_J, 0, JOY_BUTTON_X)
 	_bind(&"blade", KEY_K, 0, JOY_BUTTON_Y)
 	var left_axis := InputEventJoypadMotion.new()
@@ -69,6 +76,7 @@ func _bind(action: StringName, key: int, alternate := 0, button := -1) -> void:
 
 func _spawn() -> void:
 	runner.position = SPAWN
+	runner.dash_cooldown = 0.68 if profile.charm_equipped else 0.9
 	runner.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(runner)
 
@@ -78,12 +86,13 @@ func _button(index: int) -> Rect2:
 		Vector2(size.x - 204, size.y - 88), Vector2(size.x - 112, size.y - 88),
 		Vector2(size.x - 112, 20), Vector2(size.x - 204, 20), Vector2(size.x - 296, 20),
 		Vector2(size.x - 204, size.y - 158), Vector2(size.x - 112, size.y - 158),
-		Vector2(size.x - 296, size.y - 158), Vector2(size.x - 388, 20)]
+		Vector2(size.x - 296, size.y - 158), Vector2(size.x - 388, 20), Vector2(28, size.y - 158),
+		Vector2(120, size.y - 158)]
 	return Rect2(positions[index], Vector2(84, 60))
 
 func _touch_at(at: Vector2) -> StringName:
 	for i in BUTTONS.size():
-		if (i < 7 or i == 10 or duel != null) and _button(i).has_point(at):
+		if (i < 7 or i == 10 or i == 11 or duel != null) and _button(i).has_point(at):
 			return BUTTONS[i]
 	return &""
 
@@ -104,6 +113,8 @@ func _input(event: InputEvent) -> void:
 					&"blade": duel.act(&"dash_slash" if runner.dash_left > 0 else &"blade")
 					&"element": duel.element = (duel.element + 1) % 5
 					&"reset": call_deferred("_restart_mode")
+					&"charm": _toggle_charm()
+					&"skill": _gust()
 				fingers[event.index] = action
 				jump_edge = jump_edge or action == &"jump"
 				dash_edge = dash_edge or action == &"dash"
@@ -119,6 +130,10 @@ func _input(event: InputEvent) -> void:
 			call_deferred("_toggle_duel")
 		elif event.is_action_pressed(&"course", false):
 			call_deferred("_toggle_course")
+		elif event.is_action_pressed(&"charm", false):
+			_toggle_charm()
+		elif event.is_action_pressed(&"skill", false):
+			_gust()
 		elif duel != null:
 			if event.is_action_pressed(&"throw", false):
 				duel.act(&"throw")
@@ -205,6 +220,8 @@ func _physics_process(delta: float) -> void:
 			_release_controls()
 		if course.complete and not completed:
 			forest.clear_sound.play()
+			if not profile.clear_course():
+				push_warning("Could not save the course reward.")
 	if duel != null:
 		duel.tick(delta)
 		if duel.hp <= 0:
@@ -220,6 +237,14 @@ func _physics_process(delta: float) -> void:
 	jump_edge = false
 	dash_edge = false
 	queue_redraw()
+
+func _toggle_charm() -> void:
+	if profile.toggle_charm():
+		runner.dash_cooldown = 0.68 if profile.charm_equipped else 0.9
+
+func _gust() -> void:
+	if duel != null and profile.charm_equipped:
+		duel.gust()
 
 func _restart_mode() -> void:
 	if course == null:
@@ -241,9 +266,12 @@ func _draw() -> void:
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#d3e3e3"))
 	draw_string(font, Vector2(28, 72), "A / D  Move    Space  Jump    Shift / X  Dash    R  Reset    Esc  Pause    C  Duel    V  Course",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#a7bbc7"))
+	var charm: String = "Equipped" if profile.charm_equipped else "Owned" if profile.charm_owned else "2 gold"
+	draw_string(font, Vector2(575, 39), "Gold %d  |  P Wind charm: %s  |  L Gust" % [profile.gold, charm],
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.GOLD)
 	if saw_touch or OS.has_feature("mobile"):
 		for i in BUTTONS.size():
-			if i >= 7 and i != 10 and duel == null:
+			if i >= 7 and i != 10 and i != 11 and duel == null:
 				continue
 			var box := _button(i)
 			var active: bool = BUTTONS[i] in fingers.values()

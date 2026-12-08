@@ -25,6 +25,7 @@ func _finger(index: int, pressed: bool, position: Vector2, canceled := false) ->
 
 func _run() -> void:
 	var sandbox = SANDBOX.instantiate()
+	sandbox.profile_path = ""
 	root.add_child(sandbox)
 	await _ticks(30)
 	var runner = sandbox.runner

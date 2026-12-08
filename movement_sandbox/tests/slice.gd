@@ -31,6 +31,7 @@ func check(condition: bool, message: String) -> void:
 
 func _run() -> void:
 	scene = SANDBOX.instantiate()
+	scene.profile_path = ""
 	root.add_child(scene)
 	touch(5, true)
 	touch(5, false)

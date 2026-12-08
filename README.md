@@ -91,3 +91,5 @@ Press **C** in the sandbox to toggle the Phase 2 duel. Use **1–5** to select a
 Press **V** to toggle the Phase 3 trap course. Cross the gap, use the checkpoint flag, avoid the saw and fire jet, and ride the lift to the optional relic near the exit. Run `godot --headless --path movement_sandbox --script res://tests/course.gd` to check traps and retry behavior.
 
 The Phase 4 forest slice adds layered scenery, wind drift, synthesized movement and course cues, and touch buttons for mode selection, combat, and retry. Run `godot --headless --path movement_sandbox --script res://tests/slice.gd` to replay the full route using synthetic touch input without repositioning the player.
+
+Complete the forest course once to earn 3 gold. Press **P** to buy and equip the Wind charm for 2 gold, then press **P** again to unequip or re-equip it. The charm shortens dash cooldown and enables **L** for Gust in the duel. Gold, the one-time reward, and equipment persist locally. Run `godot --headless --path movement_sandbox --script res://tests/progress.gd` to verify save and recovery behavior.
