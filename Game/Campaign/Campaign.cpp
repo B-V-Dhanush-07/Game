@@ -509,8 +509,8 @@ void Campaign::Render(Renderer& renderer, const Camera& camera, Player& player, 
     DrawClimate(renderer, camera, chapter, clock, painted);
     DrawWeather(renderer, chapter, clock);
     SDL_SetRenderScale(renderer.GetSDLRenderer(), WorldZoom, WorldZoom);
-    DrawLandmarks(renderer, camera, chapter, clock);
-    if (!escaping) DrawRouteStructures(renderer, camera, chapter, clock);
+    DrawLandmarks(renderer, camera, chapter, clock, backgrounds.Details());
+    if (!escaping) DrawRouteStructures(renderer, camera, chapter, clock, backgrounds.Details());
     int col, row;
     player.GetCheckPointTile(col, row);
     if (const auto& dungeon = GetChapter(chapter).dungeon; dungeon && !escaping) {

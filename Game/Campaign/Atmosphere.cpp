@@ -67,6 +67,14 @@ void Disc(Renderer& renderer, float x, float y, float radius, SDL_Color color) {
                        indices.data(), static_cast<int>(indices.size()));
 }
 
+void Detail(Renderer& renderer, const Texture& atlas, int cell, SDL_FRect dest, double sway = 0) {
+    constexpr float size = 256;
+    const SDL_FRect source{cell % 4 * size, cell / 4 * size, size, size};
+    const SDL_FPoint pivot{dest.w * 0.5f, dest.h * 0.96f};
+    SDL_RenderTextureRotated(renderer.GetSDLRenderer(), atlas.Get(), &source, &dest,
+                             sway, &pivot, SDL_FLIP_NONE);
+}
+
 float Wrap(float x, float span) {
     return std::fmod(std::fmod(x, span) + span, span);
 }
@@ -75,11 +83,13 @@ float Wrap(float x, float span) {
 void PaintedBackgrounds::Load(Renderer& renderer) {
     north.Load(renderer.GetSDLRenderer(), "Assets/Backgrounds/NorthernRegions.png");
     south.Load(renderer.GetSDLRenderer(), "Assets/Backgrounds/SouthernRegions.png");
+    scenery.Load(renderer.GetSDLRenderer(), "Assets/Scenery/WorldDetails.png");
 }
 
 void PaintedBackgrounds::Shutdown() {
     north.Destroy();
     south.Destroy();
+    scenery.Destroy();
 }
 
 bool PaintedBackgrounds::Draw(Renderer& renderer, const Camera& camera, int chapter, float time) const {
@@ -198,7 +208,7 @@ void DrawClimate(Renderer& renderer, const Camera& camera, int chapter, float ti
     }
 }
 
-void DrawRouteStructures(Renderer& renderer, const Camera& camera, int chapter, float time) {
+void DrawRouteStructures(Renderer& renderer, const Camera& camera, int chapter, float time, const Texture* details) {
     const auto& region = GetChapter(chapter);
     const auto& palette = palettes[chapter];
     const auto masonry = Mix(palette.near, palette.low, 0.15f);
@@ -217,7 +227,10 @@ void DrawRouteStructures(Renderer& renderer, const Camera& camera, int chapter, 
             const int row = ChapterSurface(region, col);
             const float ground = (row < 0 ? 13 : row) * TileMap::TileSize - camera.y;
             Stroke(renderer, x, ground, stone ? 0.0f : 17.0f, beamY - ground, stone ? 26.0f : 13.0f, masonry);
-            if (stone) {
+            if (details) {
+                Detail(renderer, *details, stone ? 7 : 6,
+                       {x - 11, stone ? beamY - 28 : roof - 53, step + 17, stone ? 112.0f : 88.0f});
+            } else if (stone) {
                 const float radius = std::min(step * 0.55f, right - x);
                 Peak(renderer, x + radius * 0.68f, beamY + 26.0f, radius * 2, 48, masonry);
             } else {
@@ -234,7 +247,10 @@ void DrawRouteStructures(Renderer& renderer, const Camera& camera, int chapter, 
         }
         if (route.kind == StructureKind::Gatehouse) {
             // The eaves sit behind the collision deck. The open center remains readable.
-            Peak(renderer, (left + right) * 0.5f, roof + 11.0f, right - left + 42.0f, 56.0f, masonry);
+            if (details)
+                Detail(renderer, *details, 1, {left - 24, roof - 126, right - left + 48, 148});
+            else
+                Peak(renderer, (left + right) * 0.5f, roof + 11.0f, right - left + 42.0f, 56.0f, masonry);
             Rect(renderer, {left - 8, roof + 8, right - left + 16, 5}, beam);
             for (float x : {left + 45, right - 45}) {
                 Stroke(renderer, x, roof - 35, 0, 66, 4, beam);
@@ -245,7 +261,7 @@ void DrawRouteStructures(Renderer& renderer, const Camera& camera, int chapter, 
     }
 }
 
-void DrawLandmarks(Renderer& renderer, const Camera& camera, int chapter, float time) {
+void DrawLandmarks(Renderer& renderer, const Camera& camera, int chapter, float time, const Texture* details) {
     enum class Building { Watchtower, Shelter, Ruin, Foundry, Pier, Lighthouse, Hall, Relay, Keep, Spire };
     struct Landmark { int column; Building kind; float scale; };
     using enum Building;
@@ -265,6 +281,42 @@ void DrawLandmarks(Renderer& renderer, const Camera& camera, int chapter, float 
     const auto silhouette = Mix(palette.near, palette.far, 0.27f);
     const auto trim = Mix(palette.near, palette.accent, 0.23f);
     const auto lamp = Mix(palette.accent, {255, 185, 102, 255}, 0.72f);
+    if (details) {
+        constexpr int assets[] = {0, 1, 2, 3, 0, 5, 1, 0, 4, 5};
+        const bool wooded = chapter == 0 || chapter == 1 || chapter == 4 || chapter == 6 || chapter == 7;
+        const auto& region = GetChapter(chapter);
+        for (int column = 3; column < ExitColumn; column += 2) {
+            const float x = (column + 0.65f) * TileMap::TileSize - camera.x;
+            if (x < -220 || x > 1490) continue;
+            const int row = ChapterSurface(region, column);
+            if (row < 0) continue;
+            const float bottom = row * TileMap::TileSize - camera.y + 7;
+            const bool tree = wooded && column % 4 == 3;
+            const float height = tree ? 138.0f + (column * 47 % 94) : 98.0f;
+            const float width = tree ? height : 102.0f;
+            const float gust = std::sin(time * 1.9f + column * 0.45f) + 0.35f * std::sin(time * 4.5f + column);
+            Detail(renderer, *details, tree ? (chapter == 0 || chapter == 7 ? 8 : 9) : (wooded ? 10 : 11),
+                   {x - width * 0.5f, bottom - height, width, height}, tree ? 2.8f * gust : 0.0f);
+        }
+        for (const auto& landmark : layouts[chapter]) {
+            const float x = (landmark.column + 0.5f) * TileMap::TileSize - camera.x;
+            if (x < -220 || x > 1490) continue;
+            const int row = std::max(FloorRow - 1, ChapterSurface(region, landmark.column));
+            const float bottom = row * TileMap::TileSize - camera.y + 8;
+            const float height = 264 * landmark.scale;
+            const float width = height * (landmark.kind == Pier ? 1.3f : 1.0f);
+            const int cell = assets[static_cast<int>(landmark.kind)];
+            Detail(renderer, *details, cell, {x - width * 0.5f, bottom - height, width, height});
+            if (landmark.kind != Ruin) {
+                SDL_Color glow = lamp;
+                glow.a = static_cast<Uint8>(30 + 12 * std::sin(time * 7 + landmark.column));
+                const float lightHeight = cell == 0 ? 0.63f : cell == 1 ? 0.34f : 0.41f;
+                Disc(renderer, x - (cell == 1 ? width * 0.18f : 0.0f), bottom - height * lightHeight,
+                     14 * landmark.scale, glow);
+            }
+        }
+        return;
+    }
     for (const auto& landmark : layouts[chapter]) {
         const float x = landmark.column * TileMap::TileSize + 32 - camera.x;
         if (x < -210 || x > 1490) continue;
