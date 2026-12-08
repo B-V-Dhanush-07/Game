@@ -7,6 +7,7 @@
 #include "Engine/Renderer/Renderer.hpp"
 #include "Engine/Time/Time.hpp"
 #include "Game/Campaign/Campaign.hpp"
+#include "Game/Art/EffectSprites.hpp"
 #include "Game/CombatTrial.hpp"
 #include "Game/Levels/TileMap.hpp"
 #include "Game/Menu/Menu.hpp"
@@ -42,6 +43,7 @@ private:
     MenuContext menuContext;
     TileMap level;
     Texture terrainMaterials;
+    Art::EffectSprites effectSprites;
     Camera camera;
     std::optional<SDL_FPoint> hover;
     std::optional<SDL_FPoint> click;

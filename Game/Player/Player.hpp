@@ -16,13 +16,19 @@ class Player {
         void Update(float dt, const TileMap& map, float speedScale = 1.0f, float wind = 0.0f, bool swimming = false);                // fixed step
         void Render(Renderer& renderer,const Camera& camera);
         void PlayAttack(Art::Motion motion);
+        bool BeginThrow(Element element);
+        bool IsThrowing() const;
+        struct ReleasedThrow { SDL_FPoint hand; Element element; bool right; };
+        std::optional<ReleasedThrow> TakeThrow();
         void Restart();
         void StartSection(bool resetHealth);
         void PlaceAt(float centerX, float floorY);
         bool IsFacingRight() const { return facingRight; }
 
         // Small damage. Ignored while invulnerable. sourceX = world X of whatever hurt us, so the pushback goes away from it
-        void TakeDamage(int amount,float sourceX);
+        bool TakeDamage(int amount, float sourceX);
+        void ApplyMud(float seconds);
+        void ElementImpulse(float horizontal, float vertical);
         // Lethal event: lose the whole current heart and respawn.
         void Die();
 
@@ -51,6 +57,8 @@ class Player {
         SDL_FRect Hurtbox() const; //smaller thaan the sprite : firer haazards 
 
         SDL_FRect rect;
+        std::optional<Element> throwElement;
+        bool throwReleased = false;
         Art::Motion action = Art::Motion::Idle;
         float animationClock = 0.0f;
         float actionTime = 0.0f;
@@ -79,6 +87,7 @@ class Player {
         float knockbackTimer = 0.0f;
         float knockbackVelX = 0.0f;
         float inputLockTimer = 0.0f;
+        float mudTimer = 0.0f;
 
         // Tunable numbers (move to JSON later)
         static constexpr float runSpeed       = 420.0f;

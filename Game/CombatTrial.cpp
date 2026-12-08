@@ -67,22 +67,27 @@ void CombatTrial::Update(float dt, Player& player, const TileMap& map) {
         targetShotTimer = 1.4f;
         outcomeTimer = 0.0f;
         projectiles.clear();
+        contacts.clear();
         if (resetRequested) {
             player.Restart();
         }
         resetRequested = changeTargetRequested = false;
     }
 
+    for (auto& contact : contacts) contact.age += dt;
+    std::erase_if(contacts, [](const Contact& contact) {
+        return contact.age >= Art::ImpactLifetime(Art::StyleFor(contact.element));
+    });
     shotTimer -= dt;
     targetShotTimer -= dt;
     outcomeTimer -= dt;
     const auto& playerBox = player.GetRect();
-    if (throwRequested && shotTimer <= 0.0f && !player.GetHealth().IsDead()) {
-        const float direction = player.IsFacingRight() ? 1.0f : -1.0f;
-        projectiles.push_back({ShotBox(playerBox, direction), 720.0f * direction, selected, true});
-        shotTimer = 0.25f;
-        player.PlayAttack(Art::Motion::Throw);
+    if (const auto release = player.TakeThrow()) {
+        const float direction = release->right ? 1.0f : -1.0f;
+        projectiles.push_back({{release->hand.x - 10.0f, release->hand.y - 10.0f, 20.0f, 20.0f},
+                               720.0f * direction, release->element, true});
     }
+    if (throwRequested && shotTimer <= 0.0f && player.BeginThrow(selected)) shotTimer = 0.34f;
     throwRequested = false;
 
     if (targetHp > 0 && targetShotTimer <= 0.0f && WithinTiles(playerBox, CenterX(target), CenterY(target), 10.0f)) {
@@ -93,8 +98,10 @@ void CombatTrial::Update(float dt, Player& player, const TileMap& map) {
 
     for (auto& projectile : projectiles) {
         projectile.box.x += projectile.velocity * dt;
-        projectile.alive = !map.Touches(projectile.box, Tile::Solid) &&
-                           projectile.box.x >= 0.0f && projectile.box.x < map.PixelWidth();
+        const bool hitTerrain = map.Touches(projectile.box, Tile::Solid);
+        if (hitTerrain)
+            contacts.push_back({{CenterX(projectile.box), CenterY(projectile.box)}, projectile.element});
+        projectile.alive = !hitTerrain && projectile.box.x >= 0.0f && projectile.box.x < map.PixelWidth();
     }
 
     ResolveProjectiles(player);
@@ -127,6 +134,7 @@ void CombatTrial::ResolveProjectiles(Player& player) {
             incoming.alive = outcome == Outcome::Backfire;
             const float x = (CenterX(shot.box) + CenterX(incoming.box)) * 0.5f;
             const float y = CenterY(shot.box);
+            contacts.push_back({{x, y}, shot.element});
             if (outcome == Outcome::Same && WithinTiles(player.GetRect(), x, y, 2.0f)) {
                 player.TakeDamage(25, x);
             } else if (outcome == Outcome::Backfire && WithinTiles(player.GetRect(), x, y, 4.0f)) {
@@ -140,6 +148,7 @@ void CombatTrial::ResolveProjectiles(Player& player) {
 void CombatTrial::ResolveBodyHit(Projectile& projectile, Player& player) {
     if (!projectile.fromPlayer) {
         if (SDL_HasRectIntersectionFloat(&projectile.box, &player.GetRect())) {
+            contacts.push_back({{CenterX(projectile.box), CenterY(projectile.box)}, projectile.element});
             player.TakeDamage(50, CenterX(projectile.box));
             projectile.alive = false;
         }
@@ -152,6 +161,7 @@ void CombatTrial::ResolveBodyHit(Projectile& projectile, Player& player) {
     projectile.alive = false;
     const auto outcome = ResolveElementContest(targetElement, projectile.element);
     RecordOutcome(outcome);
+    contacts.push_back({{CenterX(target), CenterY(target)}, projectile.element});
     switch (outcome) {
         case Outcome::Counter:
             targetHp = 0;
@@ -180,12 +190,16 @@ void CombatTrial::Render(Renderer& renderer, const Camera& camera, const Player&
         Art::DrawFigure(renderer, camera, target, Art::Figure::Archer,
                         {windingUp ? Art::Motion::Windup : Art::Motion::Idle, visualTime,
                          1.0f - targetShotTimer / 0.48f, player.GetRect().x > target.x},
-                        elementColors[static_cast<std::size_t>(targetElement)]);
+                        elementColors[static_cast<std::size_t>(targetElement)], targetElement);
         Draw(renderer, ScreenBox({target.x, target.y - 12.0f, target.w * targetHp / 100.0f, 5.0f}, camera),
              {245, 130, 145, 255});
     }
+    for (const auto& contact : contacts)
+        Art::DrawImpact(renderer, camera, contact.at, Art::StyleFor(contact.element), contact.age,
+                        elementColors[static_cast<unsigned>(contact.element)],
+                        static_cast<unsigned>(std::max(0.0f, contact.at.x)), true, effectSprites);
     for (const auto& shot : projectiles) {
-        Art::DrawProjectile(renderer, camera, shot.box, shot.velocity, visualTime, shot.element, shot.fromPlayer);
+        Art::DrawProjectile(renderer, camera, shot.box, shot.velocity, visualTime, shot.element, shot.fromPlayer, effectSprites);
     }
 
     for (std::size_t i = 0; i < std::size(elements); ++i) {

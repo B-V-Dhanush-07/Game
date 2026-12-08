@@ -20,6 +20,7 @@ public:
     void Update(float dt, Player& player, const TileMap& map, float wind = 0.0f,
                 bool meleeAllowed = true);
     void Render(Renderer& renderer, const Camera& camera, const Player& player, float zoom = 1.0f) const;
+    void SetEffectSprites(const Art::EffectSprites* set) { effectSprites = set; }
     void SetAudio(CombatAudio* engine) { audio = engine; }
     bool BossStanding() const;
     bool PillarsSolved() const;
@@ -45,6 +46,13 @@ private:
         bool moving = false;
         bool right = false;
         bool severed = false;
+        int burnTicks = 0;
+        float nextBurn = 0.0f;
+        float mudTime = 0.0f;
+        float stunTime = 0.0f;
+        float pushX = 0.0f;
+        float pushY = 0.0f;
+        bool displaced = false;
     };
     struct Shot {
         SDL_FRect box;
@@ -57,10 +65,14 @@ private:
     };
 
     void UpdateEnemy(Enemy& enemy, float dt, Player& player, const TileMap& map);
-    void Attack(Enemy& enemy, Player& player);
+    void Attack(Enemy& enemy, Player& player, const TileMap& map);
     void StepShots(float dt, Player& player, const TileMap& map, float wind);
-    void Strike(Player& player);
-    void HitEnemy(Enemy& enemy, bool melee, Element element, Player& player);
+    void Strike(Player& player, const TileMap& map);
+    void HitEnemy(Enemy& enemy, bool melee, Element element, Player& player, const TileMap& map);
+    void StepEnemyStatus(Enemy& enemy, float dt, const TileMap& map);
+    void HitPlayer(Player& player, int damage, SDL_FPoint source, std::optional<Element> element, const TileMap& map);
+    void AddSpill(SDL_FPoint at, Element element, bool friendly, const TileMap& map);
+    void ArcFrom(Enemy& source, const TileMap& map);
     void Flash(Outcome outcome, SDL_FPoint at);
     void PlayClash(std::optional<Element> enemy, Element player, Outcome outcome);
     void AddImpact(SDL_FPoint at, Art::ImpactStyle style, SDL_Color color, bool right = true);
@@ -75,8 +87,13 @@ private:
     std::vector<Enemy> enemies;
     std::vector<Shot> shots;
     std::vector<Impact> impacts;
+    struct Spill { SDL_FPoint floor; Element element; bool friendly; float remaining; };
+    struct Arc { SDL_FPoint from, to; float remaining; };
+    std::vector<Spill> spills;
+    std::vector<Arc> arcs;
     float visualTime = 0.0f;
     float soundCooldown = 0.0f;
+    const Art::EffectSprites* effectSprites = nullptr;
     CombatAudio* audio = nullptr;
     Element selected = Element::Fire;
     int mudCharges = 3;

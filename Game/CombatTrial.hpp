@@ -5,6 +5,8 @@
 
 #include "Game/Elements.hpp"
 
+namespace Art { class EffectSprites; }
+
 class Camera;
 class Input;
 class Player;
@@ -13,6 +15,7 @@ class TileMap;
 
 class CombatTrial {
 public:
+    void SetEffectSprites(const Art::EffectSprites* set) { effectSprites = set; }
     void ReadInput(const Input& input);
     void Update(float dt, Player& player, const TileMap& map);
     void Render(Renderer& renderer, const Camera& camera, const Player& player) const;
@@ -26,12 +29,20 @@ private:
         bool alive = true;
     };
 
+    struct Contact {
+        SDL_FPoint at;
+        Element element;
+        float age = 0.0f;
+    };
+    std::vector<Contact> contacts;
+
     void ResolveProjectiles(Player& player);
     void ResolveBodyHit(Projectile& projectile, Player& player);
     void RecordOutcome(Outcome outcome);
 
     static constexpr SDL_FRect target{464.0f, 550.0f, 46.0f, 90.0f};
     std::vector<Projectile> projectiles;
+    const Art::EffectSprites* effectSprites = nullptr;
     Element selected = Element::Fire;
     Element targetElement = Element::Fire;
     int targetHp = 100;

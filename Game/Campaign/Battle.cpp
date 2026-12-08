@@ -40,6 +40,8 @@ void Battle::Load(std::span<const EnemySpawn> spawns, bool fortress, const Chapt
     enemies.clear();
     shots.clear();
     impacts.clear();
+    spills.clear();
+    arcs.clear();
     visualTime = 0.0f;
     soundCooldown = 0.0f;
     mudCharges = 3;
@@ -80,6 +82,16 @@ void Battle::Update(float dt, Player& player, const TileMap& map, float wind, bo
     soundCooldown -= dt;
     for (auto& impact : impacts) impact.age += dt;
     std::erase_if(impacts, [](const Impact& impact) { return impact.age >= Art::ImpactLifetime(impact.style); });
+    for (auto& spill : spills) {
+        spill.remaining -= dt;
+        const auto& feet = player.GetRect();
+        if (spill.remaining > 0.0f && spill.element == Element::Mud && !spill.friendly &&
+            std::abs(MidX(feet) - spill.floor.x) <= 75.0f && std::abs(feet.y + feet.h - spill.floor.y) < 18.0f)
+            player.ApplyMud(0.24f);
+    }
+    std::erase_if(spills, [](const Spill& spill) { return spill.remaining <= 0.0f; });
+    for (auto& arc : arcs) arc.remaining -= dt;
+    std::erase_if(arcs, [](const Arc& arc) { return arc.remaining <= 0.0f; });
     throwCooldown -= dt;
     strikeCooldown -= dt;
     swing -= dt;
@@ -88,18 +100,20 @@ void Battle::Update(float dt, Player& player, const TileMap& map, float wind, bo
         throwPressed = strikePressed = false;
         return;
     }
-    if (throwPressed && throwCooldown <= 0.0f && (selected != Element::Mud || mudCharges > 0)) {
-        const auto& box = player.GetRect();
-        const float dir = player.IsFacingRight() ? 1.0f : -1.0f;
-        shots.push_back({{MidX(box) + dir * 30.0f - 10.0f, MidY(box) - 10.0f, 20.0f, 20.0f},
-                         690.0f * dir, 0.0f, selected, 0, true});
-        if (selected == Element::Mud) --mudCharges;
-        throwCooldown = 0.26f;
-        player.PlayAttack(Art::Motion::Throw);
-        if (audio) audio->Cast(selected, false);
+    if (const auto release = player.TakeThrow()) {
+        const float direction = release->right ? 1.0f : -1.0f;
+        shots.push_back({{release->hand.x - 10.0f, release->hand.y - 10.0f, 20.0f, 20.0f},
+                         690.0f * direction, 0.0f, release->element, 0, true});
+        if (release->element == Element::Mud) --mudCharges;
+        AddImpact(release->hand, Art::ImpactStyle::Clash, Color(release->element), release->right);
+        if (audio) audio->Cast(release->element, false);
     }
-    if (strikePressed && strikeCooldown <= 0.0f && meleeAllowed) {
-        Strike(player);
+    if (throwPressed && throwCooldown <= 0.0f && (selected != Element::Mud || mudCharges > 0) &&
+        player.BeginThrow(selected)) {
+        throwCooldown = 0.34f;
+    }
+    if (strikePressed && strikeCooldown <= 0.0f && meleeAllowed && !player.IsThrowing()) {
+        Strike(player, map);
         strikeCooldown = 0.24f;
         swing = 0.23f;
         swingElement = selected;
@@ -118,10 +132,12 @@ void Battle::UpdateEnemy(Enemy& enemy, float dt, Player& player, const TileMap& 
     enemy.moving = false;
     enemy.actionTime = std::max(0.0f, enemy.actionTime - dt);
     enemy.hurtTime = std::max(0.0f, enemy.hurtTime - dt);
+    StepEnemyStatus(enemy, dt, map);
     if (enemy.hp <= 0) {
         enemy.defeatTime += dt;
         return;
     }
+    if (enemy.stunTime > 0.0f || enemy.displaced) return;
     const auto& target = player.GetRect();
     const float dx = MidX(target) - MidX(enemy.box);
     const float dy = MidY(target) - MidY(enemy.box);
@@ -136,7 +152,7 @@ void Battle::UpdateEnemy(Enemy& enemy, float dt, Player& player, const TileMap& 
     }
     if (enemy.windup > 0.0f) {
         enemy.windup -= dt;
-        if (enemy.windup <= 0.0f) Attack(enemy, player);
+        if (enemy.windup <= 0.0f) Attack(enemy, player, map);
         return;
     }
     enemy.cooldown -= dt;
@@ -146,7 +162,7 @@ void Battle::UpdateEnemy(Enemy& enemy, float dt, Player& player, const TileMap& 
     const float range = enemy.kind == Duelist ? 106.0f : 98.0f;
 
     if (needsMelee && (std::abs(dx) > range || std::abs(dy) > 94.0f)) {
-        const float speed = enemy.kind == Bomber ? 235.0f : 112.0f;
+        const float speed = (enemy.kind == Bomber ? 235.0f : 112.0f) * (enemy.mudTime > 0 ? 0.25f : 1.0f);
         auto next = enemy.box;
         next.x = std::clamp(next.x + std::copysign(speed * dt, dx), enemy.home - 270.0f, enemy.home + 270.0f);
         const int foot = static_cast<int>(MidX(next) / TileMap::TileSize);
@@ -164,7 +180,7 @@ void Battle::UpdateEnemy(Enemy& enemy, float dt, Player& player, const TileMap& 
     }
 }
 
-void Battle::Attack(Enemy& enemy, Player& player) {
+void Battle::Attack(Enemy& enemy, Player& player, const TileMap& map) {
     if (audio) audio->Cast(enemy.element, true, enemy.kind == Blade);
     const auto& target = player.GetRect();
     const float dir = MidX(target) < MidX(enemy.box) ? -1.0f : 1.0f;
@@ -180,7 +196,7 @@ void Battle::Attack(Enemy& enemy, Player& player) {
     }
     if (sword) {
         if (Distance(enemy.box, target) < 109.0f) {
-            player.TakeDamage(enemy.kind == Bomber ? 75 : 25, MidX(enemy.box));
+            HitPlayer(player, enemy.kind == Bomber ? 75 : 25, {MidX(enemy.box), MidY(enemy.box)}, enemy.element, map);
         }
         if (enemy.kind == Bomber) {
             enemy.hp = 0;
@@ -192,7 +208,7 @@ void Battle::Attack(Enemy& enemy, Player& player) {
     if (enemy.kind == Warden && pattern == 1) {
         const SDL_FRect sweep{dir < 0.0f ? MidX(enemy.box) - 160.0f : MidX(enemy.box),
                              587.0f, 160.0f, 53.0f};
-        if (SDL_HasRectIntersectionFloat(&sweep, &target)) player.TakeDamage(25, MidX(enemy.box));
+        if (SDL_HasRectIntersectionFloat(&sweep, &target)) HitPlayer(player, 25, {MidX(enemy.box), MidY(enemy.box)}, enemy.element, map);
         return;
     }
     if ((enemy.kind == BellPriest || enemy.kind == TowerBoss || enemy.kind == Warden) &&
@@ -220,8 +236,11 @@ void Battle::StepShots(float dt, Player& player, const TileMap& map, float wind)
         shot.box.x += (shot.vx + wind) * dt;
         shot.box.y += shot.vy * dt;
         const bool hitTerrain = map.Touches(shot.box, Tile::Solid);
-        if (hitTerrain)
-            AddImpact({MidX(shot.box), MidY(shot.box)}, Art::StyleFor(shot.element), Color(shot.element), shot.vx > 0.0f);
+        if (hitTerrain) {
+            const SDL_FPoint at{MidX(shot.box), MidY(shot.box)};
+            AddImpact(at, Art::StyleFor(shot.element), Color(shot.element), shot.vx > 0.0f);
+            if (shot.element) AddSpill(at, *shot.element, shot.friendly, map);
+        }
         shot.alive = !hitTerrain && shot.box.x >= 0.0f && shot.box.x < map.PixelWidth() &&
                      shot.box.y > -64.0f && shot.box.y < map.PixelHeight();
     }
@@ -239,6 +258,12 @@ void Battle::StepShots(float dt, Player& player, const TileMap& map, float wind)
                                (incoming.element == Element::Water && thrown.element == Element::Fire);
             AddImpact({MidX(thrown.box), MidY(thrown.box)}, steam ? Art::ImpactStyle::Steam : Art::StyleFor(thrown.element),
                       Color(thrown.element), thrown.vx > 0.0f);
+            const SDL_FPoint at{MidX(thrown.box), MidY(thrown.box)};
+            AddSpill(at, *thrown.element, true, map);
+            if (incoming.element) AddSpill(at, *incoming.element, false, map);
+            if ((thrown.element == Element::Wind || incoming.element == Element::Wind) &&
+                RetributionRange(player.GetRect(), thrown.box, 2.0f))
+                player.ElementImpulse(std::copysign(340.0f, MidX(player.GetRect()) - at.x), -120.0f);
             thrown.alive = false;
             incoming.alive = outcome == Outcome::Backfire;
             if (outcome == Outcome::Same && RetributionRange(player.GetRect(), thrown.box, 2.0f))
@@ -255,10 +280,9 @@ void Battle::StepShots(float dt, Player& player, const TileMap& map, float wind)
             if (SDL_HasRectIntersectionFloat(&shot.box, &player.GetRect())) {
                 const SDL_FPoint at{MidX(shot.box), MidY(shot.box)};
                 AddImpact(at, Art::StyleFor(shot.element), Color(shot.element), shot.vx > 0.0f);
-                const auto health = player.GetHealth();
-                player.TakeDamage(shot.damage, at.x);
-                if (player.GetHealth().hp != health.hp || player.GetHealth().hearts != health.hearts)
-                    AddImpact(at, Art::ImpactStyle::Blood, {180, 24, 46, 255}, shot.vx > 0.0f);
+                // Use the incoming direction even if the projectile center already crossed the player.
+                HitPlayer(player, shot.damage, {MidX(player.GetRect()) - std::copysign(20.0f, shot.vx), at.y},
+                          shot.element, map);
                 shot.alive = false;
             }
             continue;
@@ -278,7 +302,7 @@ void Battle::StepShots(float dt, Player& player, const TileMap& map, float wind)
         }
         for (auto& enemy : enemies) {
             if (enemy.hp > 0 && SDL_HasRectIntersectionFloat(&shot.box, &enemy.box)) {
-                HitEnemy(enemy, false, *shot.element, player);
+                HitEnemy(enemy, false, *shot.element, player, map);
                 shot.alive = false;
                 break;
             }
@@ -287,11 +311,11 @@ void Battle::StepShots(float dt, Player& player, const TileMap& map, float wind)
     std::erase_if(shots, [](const Shot& shot) { return !shot.alive; });
 }
 
-void Battle::Strike(Player& player) {
+void Battle::Strike(Player& player, const TileMap& map) {
     const auto attack = SwingBox(player);
     for (auto& enemy : enemies) {
         if (enemy.hp > 0 && SDL_HasRectIntersectionFloat(&attack, &enemy.box)) {
-            HitEnemy(enemy, true, selected, player);
+            HitEnemy(enemy, true, selected, player, map);
             return;
         }
     }
@@ -307,7 +331,7 @@ void Battle::Strike(Player& player) {
     }
 }
 
-void Battle::HitEnemy(Enemy& enemy, bool melee, Element element, Player& player) {
+void Battle::HitEnemy(Enemy& enemy, bool melee, Element element, Player& player, const TileMap& map) {
     auto outcome = ResolveElementContest(enemy.element, element);
     const int healthBefore = enemy.hp;
     const SDL_FPoint hit{MidX(enemy.box), MidY(enemy.box)};
@@ -351,8 +375,14 @@ void Battle::HitEnemy(Enemy& enemy, bool melee, Element element, Player& player)
         }
     } else if (enemy.kind != Shield || melee || outcome == Outcome::Counter) {
         switch (outcome) {
-            case Outcome::Counter: enemy.hp = 0; break;
-            case Outcome::Same: enemy.hp = 0; player.TakeDamage(25, MidX(enemy.box)); break;
+            case Outcome::Counter:
+            case Outcome::Same: {
+                const int remaining = !melee && element == Element::Fire ? 30 :
+                                      !melee && element == Element::Mud ? 46 : 0;
+                enemy.hp = std::max(0, enemy.hp - (100 - remaining));
+                if (outcome == Outcome::Same) player.TakeDamage(25, MidX(enemy.box));
+                break;
+            }
             case Outcome::Neutral: enemy.hp -= melee ? 50 : 34; break;
             case Outcome::Backfire: player.TakeDamage(50, MidX(enemy.box)); break;
         }
@@ -360,6 +390,24 @@ void Battle::HitEnemy(Enemy& enemy, bool melee, Element element, Player& player)
     if (enemy.hp < healthBefore) {
         const bool right = MidX(enemy.box) >= MidX(player.GetRect());
         AddImpact(hit, Art::StyleFor(element), Color(element), right);
+        AddSpill(hit, element, true, map);
+        if (!IsBoss(enemy.kind)) {
+            if (element == Element::Fire && enemy.hp > 0 && enemy.burnTicks == 0) {
+                enemy.burnTicks = 3;
+                enemy.nextBurn = 0.34f;
+            }
+            if (element == Element::Water) enemy.burnTicks = 0;
+            if (element == Element::Mud && enemy.hp > 0) enemy.mudTime = 1.25f;
+            if (element == Element::Water || element == Element::Wind) {
+                enemy.pushX = (right ? 1.0f : -1.0f) * (element == Element::Wind ? 610.0f : 160.0f);
+                enemy.pushY = element == Element::Water ? -490.0f : -170.0f;
+                enemy.displaced = true;
+                enemy.windup = 0.0f;
+            }
+        }
+        if (element == Element::Electric) ArcFrom(enemy, map);
+        if (element == Element::Wind)
+            player.ElementImpulse(right ? -315.0f : 315.0f, -110.0f);
         if (!IsBoss(enemy.kind) && (melee || enemy.hp <= 0))
             AddImpact(hit, Art::ImpactStyle::Blood, {180, 24, 46, 255}, right);
         if (!IsBoss(enemy.kind) && melee && enemy.hp <= 0) {
@@ -384,6 +432,122 @@ void Battle::HitEnemy(Enemy& enemy, bool melee, Element element, Player& player)
         enemy.opening = 0.0f;
         enemy.cooldown = 1.0f;
     }
+}
+
+void Battle::HitPlayer(Player& player, int damage, SDL_FPoint source, std::optional<Element> element,
+                       const TileMap& map) {
+    if (element) AddSpill(source, *element, false, map);
+    if (!player.TakeDamage(damage, source.x)) return;
+    const bool right = MidX(player.GetRect()) >= source.x;
+    const float direction = right ? 1.0f : -1.0f;
+    if (element == Element::Water) player.ElementImpulse(direction * 180.0f, -535.0f);
+    if (element == Element::Wind) player.ElementImpulse(direction * 690.0f, -170.0f);
+    if (element == Element::Mud) player.ApplyMud(1.20f);
+    AddImpact(source, Art::ImpactStyle::Blood, {180, 24, 46, 255}, right);
+}
+
+void Battle::StepEnemyStatus(Enemy& enemy, float dt, const TileMap& map) {
+    enemy.mudTime = std::max(0.0f, enemy.mudTime - dt);
+    enemy.stunTime = std::max(0.0f, enemy.stunTime - dt);
+    if (enemy.hp > 0 && !IsBoss(enemy.kind)) {
+        for (const auto& spill : spills) {
+            if (spill.friendly && spill.element == Element::Mud &&
+                std::abs(spill.floor.x - MidX(enemy.box)) <= 75.0f &&
+                std::abs(spill.floor.y - enemy.box.y - enemy.box.h) < 18.0f)
+                enemy.mudTime = std::max(enemy.mudTime, 0.24f);
+        }
+        if (enemy.burnTicks > 0 && (enemy.nextBurn -= dt) <= 0.0f) {
+            enemy.hp -= 10;
+            --enemy.burnTicks;
+            enemy.nextBurn += 0.34f;
+            enemy.hurtTime = 0.12f;
+            AddImpact({MidX(enemy.box), MidY(enemy.box)}, Art::ImpactStyle::Fire, Color(Element::Fire));
+        }
+    }
+    if (!enemy.displaced) return;
+    enemy.pushY += 1900.0f * dt;
+    enemy.pushX *= std::exp(-3.6f * dt);
+    auto next = enemy.box;
+    next.x = std::clamp(next.x + enemy.pushX * dt, 0.0f, map.PixelWidth() - next.w);
+    if (!map.Touches(next, Tile::Solid)) enemy.box.x = next.x;
+    else enemy.pushX = 0.0f;
+
+    next = enemy.box;
+    next.y += enemy.pushY * dt;
+    if (!map.Touches(next, Tile::Solid)) {
+        enemy.box.y = next.y;
+    } else {
+        // Move to the last clear point along this step, including on diagonal ground.
+        float clear = 0.0f, blocked = 1.0f;
+        for (int i = 0; i < 9; ++i) {
+            const float half = (clear + blocked) * 0.5f;
+            next.y = enemy.box.y + enemy.pushY * dt * half;
+            if (map.Touches(next, Tile::Solid)) blocked = half;
+            else clear = half;
+        }
+        enemy.box.y += enemy.pushY * dt * clear;
+        if (enemy.pushY > 0.0f && std::abs(enemy.pushX) < 85.0f) {
+            enemy.displaced = false;
+            enemy.home = enemy.box.x;
+        }
+        enemy.pushY = 0.0f;
+    }
+    if (enemy.box.y > map.PixelHeight() + 128.0f) {
+        enemy.hp = 0;
+        enemy.displaced = false;
+    }
+}
+
+void Battle::AddSpill(SDL_FPoint at, Element element, bool friendly, const TileMap& map) {
+    if (element != Element::Water && element != Element::Mud) return;
+    for (int depth = 0; depth <= 112; depth += 2) {
+        const float y = at.y + depth;
+        if (!map.Touches({at.x - 2, y, 4, 2}, Tile::Solid)) continue;
+        const float life = element == Element::Mud ? 2.4f : 1.35f;
+        for (auto& spill : spills) {
+            if (spill.element == element && spill.friendly == friendly &&
+                std::abs(spill.floor.x - at.x) < 35.0f && std::abs(spill.floor.y - y) < 12.0f) {
+                spill.remaining = life;
+                return;
+            }
+        }
+        if (spills.size() == 24) spills.erase(spills.begin());
+        spills.push_back({{at.x, y}, element, friendly, life});
+        return;
+    }
+}
+
+void Battle::ArcFrom(Enemy& source, const TileMap& map) {
+    Enemy* closest = nullptr;
+    float best = 3 * TileMap::TileSize;
+    const SDL_FPoint start{MidX(source.box), MidY(source.box)};
+    for (auto& target : enemies) {
+        if (&target == &source || target.hp <= 0 || IsBoss(target.kind)) continue;
+        const float distance = Distance(source.box, target.box);
+        if (distance >= best) continue;
+        bool clear = true;
+        for (int step = 1; step < 12; ++step) {
+            const float t = step / 12.0f;
+            const float x = std::lerp(start.x, MidX(target.box), t);
+            const float y = std::lerp(start.y, MidY(target.box), t);
+            if (map.Touches({x - 1, y - 1, 2, 2}, Tile::Solid)) {
+                clear = false;
+                break;
+            }
+        }
+        if (clear) {
+            closest = &target;
+            best = distance;
+        }
+    }
+    if (!closest) return;
+    closest->hp -= 22;
+    closest->stunTime = 0.36f;
+    closest->windup = 0.0f;
+    closest->hurtTime = 0.22f;
+    const SDL_FPoint end{MidX(closest->box), MidY(closest->box)};
+    arcs.push_back({start, end, 0.28f});
+    AddImpact(end, Art::ImpactStyle::Electric, Color(Element::Electric));
 }
 
 void Battle::AddImpact(SDL_FPoint at, Art::ImpactStyle style, SDL_Color color, bool right) {
@@ -421,6 +585,9 @@ void Battle::Render(Renderer& renderer, const Camera& camera, const Player& play
         if (std::abs(MidX(player.GetRect()) - Pillar(pillar).x) < 420.0f)
             Text(renderer, 420 / zoom, 122 / zoom, "THROW THE MATCHING ELEMENT AT THE LIT PILLAR");
     }
+    for (const auto& spill : spills)
+        Art::DrawResidue(renderer, camera, spill.floor, spill.element, visualTime,
+                         std::min(1.0f, spill.remaining * 2.0f), 1.0f);
     for (const auto& enemy : enemies) {
         const auto& box = enemy.box;
         if (box.x + box.w < camera.x - 140 || box.x > camera.x + 1420 / zoom) continue;
@@ -453,6 +620,11 @@ void Battle::Render(Renderer& renderer, const Camera& camera, const Player& play
         if (boss && enemy.hp > 0)
             Art::DrawSigil(renderer, camera, {MidX(box), box.y + box.h - 8}, 22.0f, visualTime, color);
         Art::DrawFigure(renderer, camera, box, figures[static_cast<unsigned>(enemy.kind)], pose, color, enemy.element);
+        if (enemy.burnTicks > 0 && enemy.hp > 0)
+            Art::DrawResidue(renderer, camera, {MidX(box), MidY(box)}, Element::Fire, visualTime, 0.94f, 0.88f);
+        if (enemy.mudTime > 0.0f && enemy.hp > 0)
+            Art::DrawResidue(renderer, camera, {MidX(box), box.y + box.h - 3.0f}, Element::Mud,
+                             visualTime, std::min(1.0f, enemy.mudTime * 3.0f), 0.56f);
         if (pose.motion == Art::Motion::Strike)
             Art::DrawSlash(renderer, camera, {MidX(box), MidY(box)}, boss ? 83.0f : 47.0f,
                            pose.right, pose.progress, color);
@@ -475,11 +647,13 @@ void Battle::Render(Renderer& renderer, const Camera& camera, const Player& play
                 World(renderer, camera, {box.x + 8.0f + i * 10.0f, box.y + 39.0f, 6.0f, 9.0f}, color);
         }
     }
+    for (const auto& arc : arcs)
+        Art::DrawChain(renderer, camera, arc.from, arc.to, visualTime, arc.remaining / 0.28f);
     for (const auto& shot : shots)
-        Art::DrawProjectile(renderer, camera, shot.box, shot.vx, visualTime, shot.element, shot.friendly);
+        Art::DrawProjectile(renderer, camera, shot.box, shot.vx, visualTime, shot.element, shot.friendly, effectSprites);
     for (const auto& impact : impacts)
         Art::DrawImpact(renderer, camera, impact.at, impact.style, impact.age, impact.color,
-                        static_cast<unsigned>(std::max(0.0f, impact.at.x)), impact.right);
+                        static_cast<unsigned>(std::max(0.0f, impact.at.x)), impact.right, effectSprites);
     if (swing > 0.0f) {
         const auto& box = player.GetRect();
         Art::DrawSlash(renderer, camera, {MidX(box), MidY(box)}, 77.0f, player.IsFacingRight(),

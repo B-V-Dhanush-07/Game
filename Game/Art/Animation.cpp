@@ -1,4 +1,5 @@
 #include "Game/Art/Animation.hpp"
+#include "Game/Art/EffectSprites.hpp"
 
 #include <algorithm>
 #include <array>
@@ -148,12 +149,34 @@ Joints Animate(const Pose& pose) {
             j.hand = {26, -25};
             j.foot = {20, 0};
             break;
-        case Motion::Throw:
-            j.lean = 11 * (1 - p);
-            j.hand = {std::lerp(41.0f, 20.0f, p), std::lerp(-58.0f, -41.0f, p)};
-            j.backHand = {-25, -43};
-            j.weapon = -0.1f;
+        case Motion::Throw: {
+            constexpr Point ready{20, -34}, pulled{-26, -63}, released{47, -38}, recovery{20, -40};
+            const auto mix = [](Point a, Point b, float t) { return a + (b - a) * t; };
+            if (p < 0.25f) {
+                const float wind = p / 0.25f;
+                j.hand = mix(ready, pulled, wind * (2.0f - wind));
+                j.lean = -12.0f * wind;
+                j.low = 9.0f * wind;
+            } else if (p < ThrowRelease) {
+                const float drive = (p - 0.25f) / (ThrowRelease - 0.25f);
+                j.hand = mix(pulled, released, drive);
+                j.hand.y -= 12.0f * std::sin(drive * pi);
+                j.lean = std::lerp(-12.0f, 17.0f, drive);
+                j.low = std::lerp(9.0f, 4.0f, drive);
+            } else {
+                const float follow = (p - ThrowRelease) / (1.0f - ThrowRelease);
+                j.hand = mix(released, recovery, follow);
+                j.hand.y += 18.0f * std::sin(follow * pi);
+                j.lean = 17.0f * (1.0f - follow);
+                j.low = 4.0f + 5.0f * std::sin(follow * pi);
+            }
+            const float stance = std::sin(p * pi);
+            j.foot = {14 + 18 * stance, 0};
+            j.backFoot = {-15 - 11 * stance, -2 * stance};
+            j.backHand = {10 - 38 * p, -49 + 6 * p};
+            j.weapon = -0.35f;
             break;
+        }
         case Motion::Strike:
             j.lean = 15 * (1 - p);
             j.hand = {33 + 14 * std::sin(p * pi), -54 + 26 * p};
@@ -251,14 +274,69 @@ void Equipment(const Canvas& c, Figure figure, Point hand, float angle, float ti
 }
 }
 
+namespace {
+constexpr float heroScale = 1.27f;
+
+void Sprite(Renderer& renderer, const Camera& camera, const Texture& texture, Point center,
+            float width, float opacity, bool right, double angle = 0.0) {
+    if (!texture.Get() || opacity <= 0.0f) return;
+    const float height = width * texture.GetHeight() / texture.GetWidth();
+    const SDL_FRect dest{center.x - camera.x - width * 0.5f,
+                         center.y - camera.y - height * 0.5f, width, height};
+    SDL_SetTextureAlphaModFloat(texture.Get(), opacity);
+    SDL_RenderTextureRotated(renderer.GetSDLRenderer(), texture.Get(), nullptr, &dest, angle,
+                             nullptr, right ? SDL_FLIP_NONE : SDL_FLIP_HORIZONTAL);
+    SDL_SetTextureAlphaModFloat(texture.Get(), 1.0f);
+}
+constexpr SDL_Color elementalLight[] = {
+    {255, 103, 42, 255}, {78, 167, 255, 255}, {146, 246, 197, 255},
+    {255, 221, 94, 255}, {204, 144, 75, 255},
+};
+}
+
+SDL_FPoint ThrowHand(const SDL_FRect& box, const Pose& pose) {
+    const auto hand = Animate(pose).hand;
+    const float scale = heroScale * box.h / 90.0f;
+    return {box.x + box.w * 0.5f + (pose.right ? hand.x : -hand.x) * scale,
+            box.y + box.h + hand.y * scale};
+}
+
+void DrawThrowEnergy(Renderer& renderer, const Camera& camera, const SDL_FRect& box,
+                     const Pose& pose, Element element) {
+    const auto color = elementalLight[static_cast<unsigned>(element)];
+    const Point hand = ThrowHand(box, pose);
+    const Canvas c(renderer, camera, hand, 1.0f, pose.right);
+    if (pose.progress < ThrowRelease) {
+        const float built = pose.progress / ThrowRelease;
+        c.Glow({}, 9 + 24 * built, 8 + 18 * built, Fade(color, 0.25f + built * 0.62f));
+        c.Arc({}, 11, pose.time * 26, pose.time * 26 + 4.7f, 2.4f, color);
+        for (int i = 0; i < 7; ++i) {
+            const float angle = pose.time * 8 + i * 0.93f;
+            const auto spark = Polar(22 - 11 * built + i * 1.6f, angle);
+            c.Line(spark, spark * 0.7f, 1.6f, Fade(color, built * 0.85f));
+        }
+    } else {
+        const float fade = std::max(0.0f, 1.0f - (pose.progress - ThrowRelease) * 5.0f);
+        for (int i = 0; i < 7; ++i) {
+            auto sample = pose;
+            sample.progress = ThrowRelease - i * 0.019f;
+            const Point from = ThrowHand(box, sample) - hand;
+            c.Glow({pose.right ? from.x : -from.x, from.y}, 12 + fade * 7, 5,
+                   Fade(color, fade * (0.46f - i * 0.044f)));
+        }
+    }
+}
+
 void DrawFigure(Renderer& renderer, const Camera& camera, const SDL_FRect& box, Figure figure,
                 const Pose& pose, SDL_Color accent, std::optional<Element> uniform) {
+    const bool hero = figure == Figure::Hero;
+    const bool boss = figure >= Figure::Warden;
+    const float scale = boss ? box.h / 90.0f : heroScale;
     if (pose.motion == Motion::Severed) {
         const float t = std::min(pose.progress, 1.0f);
         const float direction = pose.right ? 1.0f : -1.0f;
         const float x = box.x + box.w * 0.5f;
         const float y = box.y + box.h;
-        const float scale = box.h / 90.0f;
         const Canvas lower(renderer, camera, {x - direction * 20.0f * t, y - 7.0f * t},
                            scale, pose.right, direction * t * 1.18f);
         lower.Form({{-15, -35}, {14, -38}, {12, -15}, {-12, -14}}, ink);
@@ -276,10 +354,8 @@ void DrawFigure(Renderer& renderer, const Camera& camera, const SDL_FRect& box, 
         upper.Line({-14, -1}, {13, -4}, 3.5f, {174, 40, 60, 255});
         return;
     }
-    const bool hero = figure == Figure::Hero;
-    const bool boss = figure >= Figure::Warden;
     const bool hunched = figure == Figure::Warden || figure == Figure::BellPriest;
-    const Canvas c(renderer, camera, {box.x + box.w * 0.5f, box.y + box.h}, box.h / 90.0f, pose.right);
+    const Canvas c(renderer, camera, {box.x + box.w * 0.5f, box.y + box.h}, scale, pose.right);
     const auto j = Animate(pose);
     const float heavy = hunched ? 6.0f : 0.0f;
     const Point hip{j.lean * 0.2f, -34 + j.low};
@@ -369,15 +445,36 @@ void DrawFigure(Renderer& renderer, const Camera& camera, const SDL_FRect& box, 
     if (pose.motion == Motion::Windup)
         c.Line(head + Point{-4, 0}, head + Point{19, -2}, 2, Fade(accent, pose.progress * 0.73f));
     Limb(c, shoulder + Point{11, 4}, shoulder + Point{13 + j.hand.x * 0.21f, 16}, j.hand, 10, true);
-    Equipment(c, figure, j.hand, j.weapon, pose.time, accent);
+    if (!hero || pose.motion != Motion::Throw)
+        Equipment(c, figure, j.hand, j.weapon, pose.time, accent);
 }
 
 void DrawProjectile(Renderer& renderer, const Camera& camera, const SDL_FRect& box,
-                    float direction, float time, std::optional<Element> element, bool friendly) {
+                    float direction, float time, std::optional<Element> element, bool friendly, const EffectSprites* sprites) {
     constexpr SDL_Color colors[] = {{255,103,42,255}, {78,167,255,255}, {146,246,197,255},
                                     {255,221,94,255}, {204,144,75,255}};
     const auto tint = element ? colors[static_cast<unsigned>(*element)] : SDL_Color{189,115,255,255};
-    const Canvas c(renderer, camera, {box.x + box.w * 0.5f, box.y + box.h * 0.5f}, 1, direction >= 0.0f);
+    const Point center{box.x + box.w * 0.5f, box.y + box.h * 0.5f};
+    if (sprites && element) {
+        const auto& art = sprites->Projectile(*element);
+        if (art.Get()) {
+            const float sign = direction < 0.0f ? -1.0f : 1.0f;
+            const float width = friendly ? 119.0f : 96.0f;
+            // Anchor the bolt head on the collision box and let the trail stream behind it.
+            const auto tail = center + Point{-sign * width * 0.41f, 0};
+            const float pulse = 1.0f + 0.05f * std::sin(time * 39.0f);
+            Sprite(renderer, camera, art, tail, width * pulse, 0.97f, direction >= 0.0f,
+                   std::sin(time * 23.0f) * 3.2);
+            return;
+        }
+    }
+    const Canvas c(renderer, camera, {box.x + box.w * 0.5f, box.y + box.h * 0.5f},
+                   friendly ? 1.35f : 1.0f, direction >= 0.0f);
+    if (friendly) {
+        c.Glow({-3, 0}, 48, 16, Fade(tint, 0.31f));
+        c.Line({22, 0}, {-51, 0}, 2.2f, Fade(tint, 0.54f));
+        c.Line({16, -0.8f}, {-12, -0.8f}, 1.1f, Fade(silver, 0.85f));
+    }
     for (int i = 0; i < 4; ++i) {
         const float x = -13.0f - i * 7.0f;
         const float y = std::sin(time * 18.0f + i * 1.7f) * (3 + i);
@@ -476,9 +573,16 @@ float ImpactLifetime(ImpactStyle style) {
 }
 
 void DrawImpact(Renderer& renderer, const Camera& camera, Point origin, ImpactStyle style,
-                float age, SDL_Color accent, unsigned seed, bool right) {
+                float age, SDL_Color accent, unsigned seed, bool right, const EffectSprites* sprites) {
     const float p = std::clamp(age / ImpactLifetime(style), 0.0f, 1.0f);
     const float fade = 1.0f - p;
+    if (sprites && static_cast<unsigned>(style) <= static_cast<unsigned>(ImpactStyle::Mud)) {
+        constexpr float size[] = {104, 117, 126, 104, 96};
+        const auto index = static_cast<unsigned>(style);
+        const float expand = 1.0f - std::exp(-age * 10.0f);
+        Sprite(renderer, camera, sprites->Impact(static_cast<Element>(style)), origin + Point{0, -11 * expand},
+               size[index] * (0.55f + 0.85f * expand), std::max(0.0f, 1.0f - age * 2.3f), right);
+    }
     if (style == ImpactStyle::Clash) {
         DrawBurst(renderer, camera, origin, p, accent, seed);
         return;
@@ -536,6 +640,48 @@ void DrawImpact(Renderer& renderer, const Camera& camera, Point origin, ImpactSt
                   Fade(tint, fade * 0.99f));
         }
     }
+}
+
+void DrawResidue(Renderer& renderer, const Camera& camera, Point origin, Element element,
+                 float time, float opacity, float scale) {
+    const Canvas c(renderer, camera, origin, scale);
+    if (element == Element::Fire) {
+        c.Glow({0, -7}, 34, 42, Fade({255, 97, 36, 255}, opacity * 0.64f));
+        for (int i = 0; i < 7; ++i) {
+            const float cycle = std::fmod(time * 2.7f + i * 0.37f, 1.0f);
+            const Point ember{(i - 3) * 7.0f + 4 * std::sin(time * 11 + i), 18.0f - cycle * 56};
+            c.Glow(ember, 8 + cycle * 3, 11 + cycle * 9, Fade({255, 118, 37, 255}, opacity * (1 - cycle)));
+            c.Line(ember, ember + Point{1, -7}, 1.7f, Fade({255, 220, 134, 255}, opacity * (1 - cycle)));
+        }
+    } else {
+        const bool mud = element == Element::Mud;
+        const SDL_Color dark = mud ? SDL_Color{91, 54, 36, 255} : SDL_Color{34, 108, 162, 255};
+        const SDL_Color light = mud ? SDL_Color{191, 127, 77, 255} : SDL_Color{130, 221, 252, 255};
+        c.Glow({0, -1}, mud ? 49.0f : 55.0f, mud ? 10.0f : 7.0f, Fade(dark, opacity));
+        for (int i = 0; i < 6; ++i) {
+            const float x = -33.0f + i * 13;
+            const float phase = std::sin(time * 8 + i);
+            c.Glow({x, -3 + phase}, 14, mud ? 7.0f : 3.0f, Fade(dark, opacity * 0.88f));
+            c.Line({x - 5, -4 + phase}, {x + 6, -4 + phase}, 1.4f,
+                   Fade(light, opacity * (0.3f + 0.14f * phase)));
+        }
+    }
+}
+
+void DrawChain(Renderer& renderer, const Camera& camera, Point start, Point end, float time, float opacity) {
+    const Canvas c(renderer, camera, start);
+    const Point span = end - start;
+    const float length = std::max(1.0f, std::hypot(span.x, span.y));
+    const Point across{-span.y / length, span.x / length};
+    Point previous{};
+    for (int i = 1; i <= 9; ++i) {
+        const Point next = span * (i / 9.0f) +
+            across * (i == 9 ? 0.0f : 13.0f * std::sin(i * 61.2f + std::floor(time * 35)));
+        c.Line(previous, next, 7, Fade({255, 194, 71, 255}, opacity * 0.45f));
+        c.Line(previous, next, 2.4f, Fade({255, 244, 190, 255}, opacity));
+        previous = next;
+    }
+    c.Glow(span, 26, 21, Fade({255, 218, 115, 255}, opacity * 0.8f));
 }
 
 void DrawSigil(Renderer& renderer, const Camera& camera, Point origin, float radius, float time, SDL_Color color) {

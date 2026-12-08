@@ -31,6 +31,7 @@ namespace {
 Game::~Game() {
     menu.Shutdown();
     terrainMaterials.Destroy();
+    effectSprites.Shutdown();
     campaign.Shutdown();
     renderer.Shutdown();
 
@@ -69,6 +70,8 @@ bool Game::initialize(bool combatTrial, bool newGame) {
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) SDL_Log("Audio unavailable: %s", SDL_GetError());
     menu.Load(renderer);
     terrainMaterials.Load(renderer.GetSDLRenderer(), "Assets/Terrain/RegionMaterials.png");
+    effectSprites.Load(renderer);
+    campaign.SetEffectSprites(&effectSprites);
     campaign.LoadBackgrounds(renderer);
     campaign.StartCombatAudio();
     loadPreferences();
@@ -151,6 +154,7 @@ void Game::startTrial() {
     camera = {};
     player.StartSection(true);
     combat = {};
+    combat.SetEffectSprites(&effectSprites);
     level.LoadFromStrings(BuildTestLevel());
 }
 

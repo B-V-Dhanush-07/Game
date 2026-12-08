@@ -26,6 +26,7 @@ add_executable(ShadowWorld
     Game/CombatTrial.cpp
     Game/Menu/Menu.cpp
     Game/Art/Animation.cpp
+    Game/Art/EffectSprites.cpp
     Game/Campaign/Atmosphere.cpp
     Game/Campaign/Battle.cpp
     Game/Campaign/CombatAudio.cpp

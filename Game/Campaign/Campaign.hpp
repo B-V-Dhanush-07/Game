@@ -26,6 +26,10 @@ public:
     void LoadBackgrounds(Renderer& renderer);
     void Shutdown();
     void StartCombatAudio();
+    void SetEffectSprites(const Art::EffectSprites* sprites) {
+        battle.SetEffectSprites(sprites);
+        sideBattle.SetEffectSprites(sprites);
+    }
     static constexpr float WorldZoom = 0.74f;
     void ReadInput(const Input& input, Player& player);
     void Update(float dt, Player& player);

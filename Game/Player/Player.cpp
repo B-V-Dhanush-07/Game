@@ -11,8 +11,28 @@ Player::Player(){
 
 void Player::PlayAttack(Art::Motion motion) {
     action = motion;
-    actionDuration = motion == Art::Motion::Strike ? 0.23f : 0.26f;
+    actionDuration = motion == Art::Motion::Strike ? 0.23f : 0.34f;
     actionTime = actionDuration;
+}
+
+bool Player::BeginThrow(Element element) {
+    if (health.IsDead() || inputLockTimer > 0.0f || IsThrowing()) return false;
+    throwElement = element;
+    throwReleased = false;
+    PlayAttack(Art::Motion::Throw);
+    return true;
+}
+
+bool Player::IsThrowing() const {
+    return action == Art::Motion::Throw && actionTime > 0.0f;
+}
+
+std::optional<Player::ReleasedThrow> Player::TakeThrow() {
+    if (action != Art::Motion::Throw || throwReleased || !throwElement ||
+        1.0f - actionTime / actionDuration < Art::ThrowRelease) return std::nullopt;
+    throwReleased = true;
+    const Art::Pose release{Art::Motion::Throw, animationClock, Art::ThrowRelease, facingRight};
+    return ReleasedThrow{Art::ThrowHand(rect, release), *throwElement, facingRight};
 }
 
 void Player::ReadInput(const Input& input){
@@ -25,7 +45,7 @@ void Player::ReadInput(const Input& input){
     }
 
     //While pushed back we do not turn around.
-    if(inputLockTimer <= 0.0f){
+    if(inputLockTimer <= 0.0f && !IsThrowing()){
         if(moveInput > 0.0f){
             facingRight = true;
         }
@@ -44,6 +64,7 @@ void Player::TickTimers(float dt){
     invulnTimer = std::max(0.0f,invulnTimer-dt);
     knockbackTimer = std::max(0.0f,knockbackTimer - dt);
     inputLockTimer = std::max(0.0f,inputLockTimer - dt);
+    mudTimer = std::max(0.0f, mudTimer - dt);
     if(invulnTimer <= 0.0f){
         respawnGrace = false;
     }
@@ -58,7 +79,7 @@ void Player::Update(float dt, const TileMap& map, float speedScale, float wind, 
     if (health.IsDead()) {
         return;
     }
-    velX = knockbackTimer > 0.0f ? knockbackVelX : moveInput * runSpeed * speedScale + wind;
+    velX = knockbackTimer > 0.0f ? knockbackVelX : moveInput * runSpeed * speedScale * (mudTimer > 0.0f ? 0.30f : 1.0f) + wind;
     if (inputLockTimer > 0.0f && knockbackTimer <= 0.0f) {
         velX = 0.0f;
     }
@@ -74,7 +95,7 @@ void Player::Update(float dt, const TileMap& map, float speedScale, float wind, 
     jumpBufferTimer -= dt;
 
     // Jump: buffered press + still within coyote time
-    if(inputLockTimer <= 0.0f && jumpBufferTimer > 0.0f && coyoteTimer > 0.0f){
+    if(inputLockTimer <= 0.0f && mudTimer <= 0.0f && jumpBufferTimer > 0.0f && coyoteTimer > 0.0f){
         velY = -jumpSpeed;
         onGround = false;
         coyoteTimer = 0.0f;
@@ -220,13 +241,13 @@ void Player::HandleHazards(const TileMap& map) {
     }
 }
 
-void Player::TakeDamage(int amount, float sourceX) {
+bool Player::TakeDamage(int amount, float sourceX) {
     if (amount <= 0 || invulnTimer > 0.0f || health.IsDead()) {
-        return;
+        return false;
     }
     if (health.Damage(amount)) {
         OnHeartLost();
-        return;
+        return false;
     }
     action = Art::Motion::Hurt;
     actionTime = actionDuration = 0.25f;
@@ -234,6 +255,22 @@ void Player::TakeDamage(int amount, float sourceX) {
     knockbackTimer = knockbackTime;
     inputLockTimer = inputLockTime;
     knockbackVelX = rect.x + rect.w * 0.5f < sourceX ? -knockbackSpeed : knockbackSpeed;
+    return true;
+}
+
+void Player::ApplyMud(float seconds) {
+    mudTimer = std::max(mudTimer, seconds);
+}
+
+void Player::ElementImpulse(float horizontal, float vertical) {
+    if (health.IsDead()) return;
+    knockbackVelX = horizontal;
+    knockbackTimer = std::max(knockbackTimer, 0.20f);
+    if (vertical < 0.0f) {
+        velY = std::min(velY, vertical);
+        onGround = false;
+        coyoteTimer = 0.0f;
+    }
 }
 
 void Player::Die() {
@@ -289,6 +326,8 @@ void Player::Respawn(){
     knockbackTimer = 0.0f;
     inputLockTimer = 0.0f;
     actionTime = 0.0f;
+    mudTimer = 0.0f;
+    throwElement.reset();
 }
 
 void Player::Render(Renderer& renderer, const Camera& camera) {
@@ -302,4 +341,9 @@ void Player::Render(Renderer& renderer, const Camera& camera) {
         pose.motion = Art::Motion::Run;
     }
     Art::DrawFigure(renderer, camera, rect, Art::Figure::Hero, pose, {255, 198, 121, 255});
+    if (mudTimer > 0.0f)
+        Art::DrawResidue(renderer, camera, {rect.x + rect.w * 0.5f, rect.y + rect.h - 3},
+                         Element::Mud, animationClock, std::min(1.0f, mudTimer * 3.0f), 0.55f);
+    if (pose.motion == Art::Motion::Throw && throwElement)
+        Art::DrawThrowEnergy(renderer, camera, rect, pose, *throwElement);
 }
