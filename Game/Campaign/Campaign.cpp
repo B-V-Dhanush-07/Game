@@ -358,8 +358,9 @@ void Campaign::DrawMap(Renderer& renderer, const Player& player) const {
     const auto& region = GetChapter(chapter);
     const int mapRows = static_cast<int>(map.PixelHeight() / TileMap::TileSize);
     const float legend = top + mapRows * tile + 11;
-    Rect(renderer, {88, 112, 1104, legend - 72}, {15, 18, 35, 255});
-    Text(renderer, left, 131, "LEVEL MAP  /  TAB TO CLOSE");
+    Rect(renderer, {88, 112, 1104, legend - 51}, {15, 18, 35, 255});
+    Text(renderer, left, 131, region.title.data());
+    Text(renderer, 1008, 131, "TAB  CLOSE MAP");
     for (int row = 0; row < mapRows; ++row) {
         for (int col = 0; col < SegmentWidth * 3; ++col) {
             const float x = left + col * tile, y = top + row * tile;
@@ -405,6 +406,8 @@ void Campaign::DrawMap(Renderer& renderer, const Player& player) const {
     }
     Text(renderer, left, legend, "WHITE  YOU     GREEN  CHECKPOINT     COLORED DOT  ENEMY START     GOLD  EXIT");
     Text(renderer, left, legend + 18, "PINK TEETH  SPIKES     ORANGE FLAME  FIRE     VIOLET  ROOFS AND BRIDGES");
+    if (!escaping)
+        Text(renderer, left, legend + 36, "AT A SURFACE CHECKPOINT  U  SKY CROSSING    I  UNDERWATER PASSAGE");
 }
 
 void Campaign::DrawStory(Renderer& renderer) const {
