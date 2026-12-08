@@ -39,6 +39,8 @@ void DrawBurst(Renderer&, const Camera&, SDL_FPoint origin, float progress, SDL_
 float ImpactLifetime(ImpactStyle style);
 void DrawImpact(Renderer&, const Camera&, SDL_FPoint origin, ImpactStyle style, float age,
                 SDL_Color accent, unsigned seed, bool right, const EffectSprites* sprites = nullptr);
+void DrawOrderedReaction(Renderer&, const Camera&, SDL_FPoint origin, const OrderedReaction&,
+                         float age, unsigned seed, const EffectSprites*);
 void DrawResidue(Renderer&, const Camera&, SDL_FPoint origin, Element, float time, float opacity, float scale);
 void DrawChain(Renderer&, const Camera&, SDL_FPoint start, SDL_FPoint end, float time, float opacity);
 void DrawSigil(Renderer&, const Camera&, SDL_FPoint origin, float radius, float time, SDL_Color);

@@ -25,7 +25,10 @@ int main() {
     bool passed = true;
     for (std::size_t enemy = 0; enemy < std::size(elements); ++enemy) {
         for (std::size_t player = 0; player < std::size(elements); ++player) {
-            if (Code(ResolveElementContest(elements[enemy], elements[player])) != expected[enemy][player]) {
+            const Art::OrderedReaction reaction{elements[player], elements[enemy], true, false};
+            if (reaction.Index() != player * std::size(elements) + enemy ||
+                Code(reaction.Result()) != expected[enemy][player] ||
+                reaction.Core() != Art::CombinationStyle(elements[enemy], elements[player])) {
                 std::cerr << "Unexpected matchup at row " << enemy << ", column " << player << '\n';
                 passed = false;
             }

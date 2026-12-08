@@ -33,7 +33,8 @@ private:
         SDL_FPoint at;
         Element element;
         float age = 0.0f;
-        std::optional<Art::ImpactStyle> combination = std::nullopt;
+        std::optional<Art::OrderedReaction> reaction = std::nullopt;
+        Art::ImpactStyle style = Art::StyleFor(element);
         bool right = true;
     };
     std::vector<Contact> contacts;

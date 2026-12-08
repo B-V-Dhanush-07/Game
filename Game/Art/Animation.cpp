@@ -872,6 +872,59 @@ void DrawImpact(Renderer& renderer, const Camera& camera, Point origin, ImpactSt
     }
 }
 
+void DrawOrderedReaction(Renderer& renderer, const Camera& camera, Point origin,
+                         const OrderedReaction& reaction, float age, unsigned seed,
+                         const EffectSprites* sprites) {
+    const auto core = reaction.Core();
+    const float progress = std::clamp(age / ImpactLifetime(core), 0.0f, 1.0f);
+    const float playerDirection = reaction.playerRight ? 1.0f : -1.0f;
+    const auto playerColor = elementalLight[static_cast<unsigned>(reaction.player)];
+    const auto enemyColor = elementalLight[static_cast<unsigned>(reaction.enemy)];
+    const bool coreRight = core == ImpactStyle::FannedFire && reaction.enemy == Element::Wind
+        ? reaction.enemyRight : reaction.playerRight;
+    const auto outcome = reaction.Result();
+
+    float playerTravel = 32.0f * progress;
+    float enemyTravel = -32.0f * progress;
+    switch (outcome) {
+        case Outcome::Counter:
+            playerTravel = 106.0f * progress;
+            enemyTravel = 22.0f * progress;
+            break;
+        case Outcome::Backfire:
+            playerTravel = -22.0f * progress;
+            enemyTravel = -106.0f * progress;
+            break;
+        case Outcome::Neutral:
+            playerTravel = 84.0f * progress;
+            enemyTravel = -84.0f * progress;
+            break;
+        case Outcome::Same:
+            playerTravel = -62.0f * progress;
+            enemyTravel = 62.0f * progress;
+            break;
+    }
+
+    // The primary mixed burst retains the physical direction of its wind source.
+    DrawImpact(renderer, camera, origin, core, age, playerColor, seed, coreRight, sprites);
+
+    // Each side carries its own element from contact into the aftermath.
+    const float lift = std::sin(progress * pi);
+    const Point playerWake = origin + Point{playerDirection * (playerTravel - 17.0f), -17.0f * lift};
+    const Point enemyWake = origin + Point{playerDirection * (enemyTravel + 17.0f), 12.0f * lift};
+    if (age < ImpactLifetime(StyleFor(reaction.player)))
+        DrawImpact(renderer, camera, playerWake, StyleFor(reaction.player), age, playerColor,
+                   seed + 17, reaction.playerRight, sprites);
+    if (age < ImpactLifetime(StyleFor(reaction.enemy)))
+        DrawImpact(renderer, camera, enemyWake, StyleFor(reaction.enemy), age, enemyColor,
+                   seed + 71, reaction.enemyRight, sprites);
+
+    // The breakup retains each element's own motion even after the initial sprites fade.
+    const float opacity = std::sin(progress * pi) * (1.0f - 0.55f * progress);
+    DrawResidue(renderer, camera, playerWake, reaction.player, age, opacity, 0.62f);
+    DrawResidue(renderer, camera, enemyWake, reaction.enemy, age + 0.16f, opacity, 0.62f);
+}
+
 void DrawResidue(Renderer& renderer, const Camera& camera, Point origin, Element element,
                  float time, float opacity, float scale) {
     const Canvas c(renderer, camera, origin, scale);

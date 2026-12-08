@@ -263,10 +263,11 @@ void Battle::StepShots(float dt, Player& player, const TileMap& map, float wind)
                                 (MidY(thrown.box) + MidY(incoming.box)) * 0.5f};
             PlayClash(incoming.element, *thrown.element, outcome);
             Flash(outcome, at);
-            const auto style = Art::CombinationStyle(incoming.element, *thrown.element);
-            const bool right = style == Art::ImpactStyle::FannedFire && incoming.element == Element::Wind
-                ? incoming.vx > 0.0f : thrown.vx > 0.0f;
-            if (style != Art::ImpactStyle::Clash) AddImpact(at, style, Color(thrown.element), right);
+            if (incoming.element) {
+                const Art::OrderedReaction reaction{*thrown.element, *incoming.element,
+                                                    thrown.vx > 0.0f, incoming.vx > 0.0f};
+                AddImpact(at, reaction.Core(), Color(thrown.element), reaction.playerRight, std::nullopt, reaction);
+            }
             if (outcome == Outcome::Neutral) continue;
             AddSpill(at, *thrown.element, true, map);
             if (incoming.element) AddSpill(at, *incoming.element, false, map);
@@ -336,10 +337,8 @@ void Battle::Strike(Player& player, Element element, const TileMap& map) {
         const SDL_FPoint at{MidX(shot.box), MidY(shot.box)};
         Flash(outcome, at);
         if (shot.element) {
-            const auto style = Art::CombinationStyle(shot.element, element);
-            const bool right = style == Art::ImpactStyle::FannedFire && shot.element == Element::Wind
-                ? shot.vx > 0.0f : player.IsFacingRight();
-            AddImpact(at, style, Color(element), right);
+            const Art::OrderedReaction reaction{element, *shot.element, player.IsFacingRight(), shot.vx > 0.0f};
+            AddImpact(at, reaction.Core(), Color(element), reaction.playerRight, std::nullopt, reaction);
         }
         if (outcome == Outcome::Counter || outcome == Outcome::Same) shot.alive = false;
         if (outcome == Outcome::Same || outcome == Outcome::Backfire)
@@ -568,10 +567,10 @@ void Battle::ArcFrom(Enemy& source, const TileMap& map) {
 }
 
 void Battle::AddImpact(SDL_FPoint at, Art::ImpactStyle style, SDL_Color color, bool right,
-                       std::optional<Element> bombElement) {
+                       std::optional<Element> bombElement, std::optional<Art::OrderedReaction> reaction) {
     constexpr std::size_t maxEffects = 96;
     if (impacts.size() >= maxEffects) impacts.erase(impacts.begin());
-    impacts.push_back({at, color, style, right, 0.0f, bombElement});
+    impacts.push_back({at, color, style, right, 0.0f, bombElement, reaction});
 }
 
 void Battle::Flash(Outcome outcome, SDL_FPoint at) {
@@ -677,6 +676,9 @@ void Battle::Render(Renderer& renderer, const Camera& camera, const Player& play
         if (impact.bombElement)
             Art::DrawEnemyBlast(renderer, camera, impact.at, impact.age, impact.right, impact.bombElement,
                                 impact.color, effectSprites);
+        else if (impact.reaction)
+            Art::DrawOrderedReaction(renderer, camera, impact.at, *impact.reaction, impact.age,
+                                     static_cast<unsigned>(std::max(0.0f, impact.at.x)), effectSprites);
         else
             Art::DrawImpact(renderer, camera, impact.at, impact.style, impact.age, impact.color,
                             static_cast<unsigned>(std::max(0.0f, impact.at.x)), impact.right, effectSprites);

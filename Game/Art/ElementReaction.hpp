@@ -25,4 +25,17 @@ constexpr ImpactStyle CombinationStyle(std::optional<Element> other, Element act
     };
     return combinations[static_cast<unsigned>(*other)][static_cast<unsigned>(active)];
 }
+
+struct OrderedReaction {
+    Element player;
+    Element enemy;
+    bool playerRight;
+    bool enemyRight;
+
+    constexpr unsigned Index() const {
+        return static_cast<unsigned>(player) * 5 + static_cast<unsigned>(enemy);
+    }
+    constexpr ImpactStyle Core() const { return CombinationStyle(enemy, player); }
+    constexpr Outcome Result() const { return ResolveElementContest(enemy, player); }
+};
 }

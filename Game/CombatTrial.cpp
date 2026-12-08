@@ -77,7 +77,7 @@ void CombatTrial::Update(float dt, Player& player, const TileMap& map) {
 
     for (auto& contact : contacts) contact.age += dt;
     std::erase_if(contacts, [](const Contact& contact) {
-        return contact.age >= Art::ImpactLifetime(contact.combination.value_or(Art::StyleFor(contact.element)));
+        return contact.age >= Art::ImpactLifetime(contact.style);
     });
     shotTimer -= dt;
     targetShotTimer -= dt;
@@ -136,9 +136,11 @@ void CombatTrial::ResolveProjectiles(Player& player) {
             const float x = (CenterX(shot.box) + CenterX(incoming.box)) * 0.5f;
             const float y = (CenterY(shot.box) + CenterY(incoming.box)) * 0.5f;
             const auto style = Art::CombinationStyle(incoming.element, shot.element);
-            const bool right = style == Art::ImpactStyle::FannedFire && incoming.element == Element::Wind
-                ? incoming.velocity > 0.0f : shot.velocity > 0.0f;
-            contacts.push_back({{x, y}, shot.element, 0.0f, style, right});
+            const bool right = shot.velocity > 0.0f;
+            std::optional<Art::OrderedReaction> reaction;
+            if (incoming.element)
+                reaction = Art::OrderedReaction{shot.element, *incoming.element, right, incoming.velocity > 0.0f};
+            contacts.push_back({{x, y}, shot.element, 0.0f, reaction, style, right});
             if (outcome == Outcome::Neutral) continue;
 
             shot.alive = false;
@@ -204,10 +206,14 @@ void CombatTrial::Render(Renderer& renderer, const Camera& camera, const Player&
         Draw(renderer, ScreenBox({target.x, target.y - 12.0f, target.w * targetHp / 100.0f, 5.0f}, camera),
              {245, 130, 145, 255});
     }
-    for (const auto& contact : contacts)
-        Art::DrawImpact(renderer, camera, contact.at, contact.combination.value_or(Art::StyleFor(contact.element)), contact.age,
-                        elementColors[static_cast<unsigned>(contact.element)],
-                        static_cast<unsigned>(std::max(0.0f, contact.at.x)), contact.right, effectSprites);
+    for (const auto& contact : contacts) {
+        const auto seed = static_cast<unsigned>(std::max(0.0f, contact.at.x));
+        if (contact.reaction)
+            Art::DrawOrderedReaction(renderer, camera, contact.at, *contact.reaction, contact.age, seed, effectSprites);
+        else
+            Art::DrawImpact(renderer, camera, contact.at, contact.style, contact.age,
+                            elementColors[static_cast<unsigned>(contact.element)], seed, contact.right, effectSprites);
+    }
     for (const auto& shot : projectiles) {
         Art::DrawProjectile(renderer, camera, shot.box, shot.velocity, visualTime, shot.element, shot.fromPlayer, effectSprites, Art::WeaponEffect::Arrow);
     }

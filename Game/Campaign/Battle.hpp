@@ -80,7 +80,8 @@ private:
     void Flash(Outcome outcome, SDL_FPoint at);
     void PlayClash(std::optional<Element> enemy, Element player, Outcome outcome);
     void AddImpact(SDL_FPoint at, Art::ImpactStyle style, SDL_Color color, bool right = true,
-                   std::optional<Element> bombElement = std::nullopt);
+                   std::optional<Element> bombElement = std::nullopt,
+                   std::optional<Art::OrderedReaction> reaction = std::nullopt);
     struct Impact {
         SDL_FPoint at;
         SDL_Color color;
@@ -88,6 +89,7 @@ private:
         bool right;
         float age = 0.0f;
         std::optional<Element> bombElement;
+        std::optional<Art::OrderedReaction> reaction;
     };
 
     std::vector<Enemy> enemies;
