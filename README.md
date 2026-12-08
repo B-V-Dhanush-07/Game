@@ -70,3 +70,18 @@ ember plate, Water a blue layered coat, Wind pale ribbons, Electric gold
 conductors, and Mud heavy earthen armor. A clash combines the two elemental
 sound profiles, with a different envelope for Counter, Same, Neutral, and
 Backfire.
+
+## Phase 1 movement sandbox
+
+Open `movement_sandbox/project.godot` with Godot 4.7.2 and run the main scene, or use the commands below from the repository root. The sandbox uses original placeholder art and a practice course. The SDL3 campaign still launches with the build instructions above.
+
+```sh
+godot --path movement_sandbox
+godot --headless --path movement_sandbox --script res://tests/movement.gd
+```
+
+Use **A / D** to move, **Space** to jump, **Shift / X** to dash, **R** to reset, and **Esc** to pause. On a controller, use the left stick or D-pad, the south button to jump, the east button to dash, and Start to pause. The landscape touch HUD supports holding direction and jumping or dashing with another finger. Hold toward a wall while falling to slide, then jump to push away.
+
+To test Android, install matching Godot export templates and configure the Android SDK and JDK in the editor. In **Project → Export**, add an Android preset, choose a package ID, and export a debug APK. Install it on a test device using `adb install path/to/debug.apk`. Run the course in landscape and check multitouch, pause, app switching, frame timing, and device safe areas. An Android APK and on-device measurements are pending.
+
+See the [development plan](docs/Phase_1_Plan.md) for the phase gates.
