@@ -87,3 +87,5 @@ To test Android, install matching Godot export templates and configure the Andro
 See the [development plan](docs/Phase_1_Plan.md) for the phase gates.
 
 Press **C** in the sandbox to toggle the Phase 2 duel. Use **1–5** to select an element, **J** to throw, and **K** to strike. Press **K** during a dash for a longer slash. Press **R** to retry. Run the combat regression with `godot --headless --path movement_sandbox --script res://tests/duel.gd`.
+
+Press **V** to toggle the Phase 3 trap course. Cross the gap, use the checkpoint flag, avoid the saw and fire jet, and ride the lift to the optional relic near the exit. Run `godot --headless --path movement_sandbox --script res://tests/course.gd` to check traps and retry behavior.

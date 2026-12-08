@@ -1,5 +1,6 @@
 extends Node2D
 
+const COURSE = preload("res://course.gd")
 const DUEL = preload("res://duel.gd")
 const RUNNER = preload("res://runner.tscn")
 const SPAWN := Vector2(125, 510)
@@ -12,6 +13,7 @@ const BUTTONS := [&"left", &"right", &"dash", &"jump", &"pause"]
 const LABELS := ["LEFT", "RIGHT", "DASH", "JUMP", "PAUSE"]
 
 var duel
+var course
 var runner = RUNNER.instantiate()
 var fingers: Dictionary[int, StringName] = {}
 var saw_touch := false
@@ -27,6 +29,7 @@ func _ready() -> void:
 	_bind(&"pause", KEY_ESCAPE, 0, JOY_BUTTON_START)
 	_bind(&"reset", KEY_R)
 	_bind(&"combat", KEY_C)
+	_bind(&"course", KEY_V)
 	_bind(&"throw", KEY_J, 0, JOY_BUTTON_X)
 	_bind(&"blade", KEY_K, 0, JOY_BUTTON_Y)
 	var left_axis := InputEventJoypadMotion.new()
@@ -102,6 +105,8 @@ func _input(event: InputEvent) -> void:
 	elif not get_tree().paused and not ignore_keyboard:
 		if event.is_action_pressed(&"combat", false):
 			call_deferred("_toggle_duel")
+		elif event.is_action_pressed(&"course", false):
+			call_deferred("_toggle_course")
 		elif duel != null:
 			if event.is_action_pressed(&"throw", false):
 				duel.act(&"throw")
@@ -128,15 +133,34 @@ func _toggle_pause() -> void:
 	get_tree().paused = not get_tree().paused
 	queue_redraw()
 
+func _toggle_course() -> void:
+	if duel != null:
+		_clear_duel()
+	if course == null:
+		course = COURSE.new()
+		add_child(course)
+	else:
+		remove_child(course)
+		course.queue_free()
+		course = null
+	_reset_runner()
+
+func _clear_duel() -> void:
+	remove_child(duel)
+	duel.queue_free()
+	duel = null
+
 func _toggle_duel() -> void:
+	if course != null:
+		remove_child(course)
+		course.queue_free()
+		course = null
 	if duel == null:
 		duel = DUEL.new()
 		duel.hero = runner
 		add_child(duel)
 	else:
-		remove_child(duel)
-		duel.queue_free()
-		duel = null
+		_clear_duel()
 	_reset_runner()
 
 func _reset_runner() -> void:
@@ -155,8 +179,23 @@ func _reset_runner() -> void:
 func _physics_process(delta: float) -> void:
 	if get_tree().paused:
 		return
-	if Input.is_action_just_pressed(&"reset") or runner.position.y > 780:
+	if Input.is_action_just_pressed(&"reset"):
+		if course != null:
+			course.checkpoint = false
+			course.complete = false
+			course.token = false
+			course.retry(runner)
+			course.retries = 0
+			_release_controls()
+		else:
+			_reset_runner()
+	elif runner.position.y > 780 and course == null:
 		_reset_runner()
+	if course != null:
+		var retries: int = course.retries
+		course.tick(delta, runner)
+		if course.retries != retries:
+			_release_controls()
 	if duel != null:
 		duel.tick(delta)
 		if duel.hp <= 0:
@@ -178,7 +217,7 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	draw_string(font, Vector2(28, 40), "SHADOW WORLD  /  MOVEMENT SANDBOX",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#d3e3e3"))
-	draw_string(font, Vector2(28, 72), "A / D  Move    Space  Jump    Shift / X  Dash    R  Reset    Esc  Pause    C  Duel",
+	draw_string(font, Vector2(28, 72), "A / D  Move    Space  Jump    Shift / X  Dash    R  Reset    Esc  Pause    C  Duel    V  Course",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#a7bbc7"))
 	if saw_touch or OS.has_feature("mobile"):
 		for i in BUTTONS.size():
