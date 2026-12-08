@@ -219,12 +219,14 @@ Joints Animate(const Pose& pose) {
             j.backHand = {-23 + 9 * p, -51 + 12 * p};
             j.backFoot = {-21 + 6 * p, 0};
             break;
-        case Motion::CastGather:
+        case Motion::CastGather: {
             j.low = 9 * p;
             j.lean = -8 * p;
-            j.hand = {20 - 4 * p, -40 - 13 * p};
+            const float drive = std::clamp((p - 0.82f) / 0.18f, 0.0f, 1.0f);
+            j.hand = {std::lerp(20 - 4 * p, 41.0f, drive), std::lerp(-40 - 13 * p, -55.0f, drive)};
             j.backHand = {6 - 21 * p, -43 - 9 * p};
             break;
+        }
         case Motion::CastRelease:
             j.lean = 16 * (1 - p);
             j.hand = {41 - 21 * p, -55 + 15 * p};
@@ -293,11 +295,10 @@ void Equipment(const Canvas& c, Figure figure, Point hand, float angle, const Po
         }
         case Figure::Caster: {
             const auto orb = hand + Point{5, -11};
-            const float power = pose.motion == Motion::CastGather ? pose.progress
-                : pose.motion == Motion::CastRelease ? 0.85f * std::exp(-pose.progress * 8.0f) : 0.17f;
-            c.Glow(orb, 11 + 15 * power, 10 + 14 * power, Fade(accent, 0.28f + power * 0.49f));
-            c.Arc(orb, 7 + 7 * power, time * 8, time * 8 + 4.6f, 2, accent);
-            c.Gem(orb, 3 + 4 * power, 4 + 5 * power, silver);
+            if (pose.motion != Motion::CastGather && pose.motion != Motion::CastRelease) {
+                c.Glow(orb, 13, 12, Fade(accent, 0.35f));
+                c.Arc(orb, 8, time * 8, time * 8 + 4.6f, 1.5f, accent);
+            }
             break;
         }
         case Figure::Bomber: {
@@ -354,41 +355,99 @@ constexpr SDL_Color elementalLight[] = {
 };
 }
 
-SDL_FPoint ThrowHand(const SDL_FRect& box, const Pose& pose) {
-    const auto hand = Animate(pose).hand;
-    const float scale = heroScale * box.h / 90.0f;
-    return {box.x + box.w * 0.5f + (pose.right ? hand.x : -hand.x) * scale,
-            box.y + box.h + hand.y * scale};
-}
-
-void DrawThrowEnergy(Renderer& renderer, const Camera& camera, const SDL_FRect& box,
-                     const Pose& pose, Element element) {
-    const auto color = elementalLight[static_cast<unsigned>(element)];
-    const Point hand = ThrowHand(box, pose);
-    const Canvas c(renderer, camera, hand, 1.0f, pose.right);
-    if (pose.progress < ThrowRelease) {
-        const float built = pose.progress / ThrowRelease;
-        c.Glow({}, 9 + 24 * built, 8 + 18 * built, Fade(color, 0.25f + built * 0.62f));
-        c.Arc({}, 11, pose.time * 26, pose.time * 26 + 4.7f, 2.4f, color);
-        for (int i = 0; i < 7; ++i) {
-            const float angle = pose.time * 8 + i * 0.93f;
-            const auto spark = Polar(22 - 11 * built + i * 1.6f, angle);
-            c.Line(spark, spark * 0.7f, 1.6f, Fade(color, built * 0.85f));
-        }
-    } else {
-        const float fade = std::max(0.0f, 1.0f - (pose.progress - ThrowRelease) * 5.0f);
-        for (int i = 0; i < 7; ++i) {
-            auto sample = pose;
-            sample.progress = ThrowRelease - i * 0.019f;
-            const Point from = ThrowHand(box, sample) - hand;
-            c.Glow({pose.right ? from.x : -from.x, from.y}, 12 + fade * 7, 5,
-                   Fade(color, fade * (0.46f - i * 0.044f)));
-        }
+namespace {
+Point AttackAnchor(const Joints& joints, Motion motion) {
+    switch (motion) {
+        case Motion::BowDraw:
+        case Motion::BowLoose:
+            return joints.hand + Point{39.0f, 0};
+        case Motion::CastGather:
+        case Motion::CastRelease:
+            return joints.hand + Point{5, -11};
+        default:
+            return joints.hand;
     }
 }
 
+void DrawElement(const Canvas& c, Point at, Element element, float time,
+                 float size, float trail, float opacity) {
+    const auto color = elementalLight[static_cast<unsigned>(element)];
+    switch (element) {
+        case Element::Fire:
+            c.Glow(at, size * 2.1f, size * 1.7f, Fade({250, 78, 26, 255}, opacity * 0.65f));
+            for (int i = 0; i < 7; ++i) {
+                const float t = i / 7.0f;
+                const Point tip = at + Point{-trail * t, size * (0.65f * std::sin(time * 22 + i * 2) - t)};
+                c.Glow(tip, size * (0.9f + t * 0.5f), size * (1 - t * 0.55f),
+                       Fade(color, opacity * (1 - t) * 0.86f));
+                c.Line(tip, tip + Point{-size * (0.8f + t), -size * 0.44f}, 1.2f,
+                       Fade({255, 195, 102, 255}, opacity * (1 - t)));
+            }
+            c.Glow(at, size * 0.77f, size * 0.65f, Fade({255, 229, 169, 255}, opacity));
+            break;
+        case Element::Water:
+            c.Glow(at, size * 1.6f, size, Fade({37, 126, 180, 255}, opacity * 0.75f));
+            for (int i = 0; i < 7; ++i) {
+                const float t = i / 7.0f;
+                const float curl = std::sin(time * 17 - t * 7) * size * (0.3f + t);
+                const Point drop = at + Point{-trail * t, curl + size * t * t};
+                c.Glow(drop, size * (0.64f - t * 0.34f), size * (0.46f - t * 0.28f),
+                       Fade({104, 187, 219, 255}, opacity * (1 - t * 0.6f)));
+                c.Line(drop + Point{-size * 0.34f, -2}, drop + Point{size * 0.22f, -3},
+                       1.2f, Fade(silver, opacity * (1 - t)));
+            }
+            c.Arc(at, size, -1.05f, 0.87f, 1.5f, Fade({180, 224, 236, 255}, opacity * 0.85f));
+            break;
+        case Element::Wind:
+            for (int i = 0; i < 4; ++i) {
+                const float phase = time * 12 + i * 1.8f;
+                const Point curl = at + Point{-trail * i / 4.0f, std::sin(phase) * size};
+                c.Arc(curl, size * (1 + i * 0.22f), phase, phase + 1.7f, 1.3f,
+                      Fade({208, 231, 222, 255}, opacity * (0.7f - i * 0.12f)));
+            }
+            break;
+        case Element::Electric: {
+            const float tick = std::floor(time * 30.0f);
+            Point last = at;
+            for (int i = 1; i <= 7; ++i) {
+                const float t = i / 7.0f;
+                const Point next = at + Point{-trail * t, std::sin(tick * 4.23f + i * 6.91f) * size * t};
+                c.Line(last, next, 3, Fade(color, opacity * (1 - t) * 0.45f));
+                c.Line(last, next, 1.1f, Fade({255, 246, 203, 255}, opacity * (1 - t * 0.8f)));
+                if (i % 2 == 0)
+                    c.Line(next, next + Point{-size * 0.7f, next.y > at.y ? size * 0.8f : -size * 0.8f},
+                           1, Fade(color, opacity * (1 - t)));
+                last = next;
+            }
+            c.Glow(at, size, size, Fade(color, opacity * 0.6f));
+            break;
+        }
+        case Element::Mud:
+            for (int i = 5; i >= 0; --i) {
+                const float t = i / 6.0f;
+                const Point clod = at + Point{-trail * t, size * (t * t * 1.2f + 0.19f * std::sin(time * 14 + i))};
+                const float r = size * (0.84f - t * 0.69f);
+                c.Form({clod + Point{-r, -r * 0.3f}, clod + Point{-r * 0.4f, -r},
+                        clod + Point{r * 0.76f, -r * 0.74f}, clod + Point{r, r * 0.26f},
+                        clod + Point{r * 0.24f, r * 0.8f}, clod + Point{-r * 0.78f, r * 0.55f}},
+                       Fade({115, 75, 52, 255}, opacity * (1 - t * 0.68f)));
+                c.Line(clod + Point{-r * 0.46f, -r * 0.44f}, clod + Point{r * 0.35f, -r * 0.54f},
+                       r * 0.17f, Fade({190, 141, 99, 255}, opacity * 0.66f));
+            }
+            break;
+    }
+}
+}
+
+SDL_FPoint AttackOrigin(const SDL_FRect& box, Figure figure, const Pose& pose) {
+    const auto anchor = AttackAnchor(Animate(pose), pose.motion);
+    const float scale = figure >= Figure::Warden ? box.h / 90.0f : heroScale;
+    return {box.x + box.w * 0.5f + (pose.right ? anchor.x : -anchor.x) * scale,
+            box.y + box.h + anchor.y * scale};
+}
+
 void DrawFigure(Renderer& renderer, const Camera& camera, const SDL_FRect& box, Figure figure,
-                const Pose& pose, SDL_Color accent, std::optional<Element> uniform) {
+                const Pose& pose, SDL_Color accent, std::optional<Element> uniform, std::optional<Element> attack) {
     const bool hero = figure == Figure::Hero;
     const bool boss = figure >= Figure::Warden;
     const float scale = boss ? box.h / 90.0f : heroScale;
@@ -507,121 +566,66 @@ void DrawFigure(Renderer& renderer, const Camera& camera, const SDL_FRect& box, 
     Limb(c, shoulder + Point{11, 4}, shoulder + Point{13 + j.hand.x * 0.21f, 16}, j.hand, 10, true);
     if (!hero || pose.motion != Motion::Throw)
         Equipment(c, figure, j.hand, j.weapon, pose, accent);
+    const auto element = attack ? attack : uniform;
+    const float progress = std::clamp(pose.progress, 0.0f, 1.0f);
+    if (pose.motion == Motion::Strike) {
+        const float contact = std::clamp((progress - 0.22f) / (1.0f - 0.22f), 0.0f, 1.0f);
+        const float length = figure == Figure::Hero ? 22 : figure == Figure::Vayun ? 49 : 34;
+        const Point edge = j.hand + Polar(length, j.weapon);
+        const float strength = std::sin(pi * contact);
+        for (int i = 1; i <= 5; ++i) {
+            Pose previous = pose;
+            previous.progress = std::max(0.22f, progress - i * 0.028f);
+            const auto sample = Animate(previous);
+            const Point tip = sample.hand + Polar(length, sample.weapon);
+            c.Line(j.hand + (tip - j.hand) * 0.78f, tip, 2.5f,
+                   Fade(element ? elementalLight[static_cast<unsigned>(*element)] : silver,
+                        strength * (1 - i / 6.0f)));
+        }
+        if (element && strength > 0.01f)
+            DrawElement(c, edge, *element, pose.time, 7 + 4 * strength, 23 * strength, strength);
+    } else if (element) {
+        float strength = 0;
+        switch (pose.motion) {
+            case Motion::Throw:
+                strength = progress < ThrowRelease ? progress / ThrowRelease
+                    : std::exp(-(progress - ThrowRelease) * 14.0f);
+                break;
+            case Motion::CastGather:
+            case Motion::BowDraw:
+            case Motion::Windup: strength = progress; break;
+            case Motion::CastRelease:
+            case Motion::BowLoose: strength = std::exp(-progress * 9.0f); break;
+            default: break;
+        }
+        if (strength > 0.04f) {
+            Point anchor = AttackAnchor(j, pose.motion);
+            if (pose.motion == Motion::BowDraw) anchor.x -= 34 * progress;
+            DrawElement(c, anchor, *element, pose.time, 5 + 5 * strength, 18 * strength, strength);
+        }
+    }
 }
 
 void DrawProjectile(Renderer& renderer, const Camera& camera, const SDL_FRect& box,
-                    float direction, float time, std::optional<Element> element, bool friendly, const EffectSprites* sprites, WeaponEffect weapon, float verticalSpeed) {
-    constexpr SDL_Color colors[] = {{255,103,42,255}, {78,167,255,255}, {146,246,197,255},
-                                    {255,221,94,255}, {204,144,75,255}};
-    const auto tint = element ? colors[static_cast<unsigned>(*element)] : SDL_Color{189,115,255,255};
-    const Point center{box.x + box.w * 0.5f, box.y + box.h * 0.5f};
-    if (sprites && element) {
-        const auto& art = friendly ? sprites->Projectile(*element) : sprites->Enemy(weapon, *element);
-        if (art.Get()) {
-            const float sign = direction < 0.0f ? -1.0f : 1.0f;
-            const bool arrow = !friendly && weapon == WeaponEffect::Arrow;
-            const float width = friendly ? 119.0f : arrow ? 93.0f : 57.0f;
-            const float anchor = friendly ? 0.41f : arrow ? 0.38f : 0.08f;
-            const float angle = std::atan2(verticalSpeed, std::abs(direction));
-            const auto tail = center - Point{sign * std::cos(angle), std::sin(angle)} * (width * anchor);
-            const float pulse = arrow ? 1.0f : 1.0f + 0.05f * std::sin(time * 39.0f);
-            Sprite(renderer, camera, art, tail, width * pulse, 0.97f, direction >= 0.0f,
-                   sign * angle * 180.0f / pi + (arrow ? 0.0f : std::sin(time * 23.0f) * 3.2f));
-            return;
-        }
+                    float direction, float time, std::optional<Element> element, bool friendly,
+                    WeaponEffect weapon, float verticalSpeed) {
+    const bool right = direction >= 0.0f;
+    const float angle = std::atan2(verticalSpeed, std::abs(direction)) * (right ? 1.0f : -1.0f);
+    const Canvas c(renderer, camera, {box.x + box.w * 0.5f, box.y + box.h * 0.5f}, 1, right, angle);
+    const bool arrow = !friendly && weapon == WeaponEffect::Arrow;
+    if (arrow) {
+        c.Line({-38, 0}, {0, 0}, 1.8f, rim);
+        c.Form({{5, 0}, {-5, -3}, {-3, 0}, {-5, 3}}, silver);
+        c.Line({-29, 0}, {-36, -4}, 1.4f, silver);
     }
-    const Canvas c(renderer, camera, {box.x + box.w * 0.5f, box.y + box.h * 0.5f},
-                   friendly ? 1.35f : 1.0f, direction >= 0.0f);
-    if (friendly) {
-        c.Glow({-3, 0}, 48, 16, Fade(tint, 0.31f));
-        c.Line({22, 0}, {-51, 0}, 2.2f, Fade(tint, 0.54f));
-        c.Line({16, -0.8f}, {-12, -0.8f}, 1.1f, Fade(silver, 0.85f));
-    }
-    for (int i = 0; i < 4; ++i) {
-        const float x = -13.0f - i * 7.0f;
-        const float y = std::sin(time * 18.0f + i * 1.7f) * (3 + i);
-        c.Gem({x, y}, 12 - i, 2 + i * 0.45f, Fade(tint, 0.62f - i * 0.12f));
-    }
-    if (friendly) {
-        c.Arc({}, 9, time * 18, time * 18 + 5.2f, 3, tint);
-        c.Arc({}, 6, time * 18, time * 18 + 2.1f, 2, silver);
+    if (element) {
+        DrawElement(c, {}, *element, time, friendly ? 13.0f : arrow ? 7.0f : 11.0f,
+                    friendly ? 72.0f : arrow ? 43.0f : 49.0f, 0.94f);
     } else {
-        c.Gem({}, 13, 7, tint);
-        c.Gem({4, 0}, 6, 3, silver);
+        constexpr SDL_Color voidLight{189, 115, 255, 255};
+        c.Glow({}, 25, 14, Fade(voidLight, 0.6f));
+        c.Arc({}, 12, time * -8, time * -8 + 3.6f, 1.8f, voidLight);
     }
-    if (!element) {
-        c.Arc({}, 15, time * -8, time * -8 + 3.6f, 2, Fade(tint, 0.55f));
-        return;
-    }
-    switch (*element) {
-        case Element::Fire:
-            c.Glow({-7, 0}, 42, 23, {249, 81, 29, 116});
-            c.Glow({1, 0}, 22, 15, {255, 141, 46, 182});
-            for (int i = 0; i < 9; ++i) {
-                const float f = i / 8.0f;
-                const float flutter = std::sin(time * (23 + i * 2) + i * 2) * (4 + f * 7);
-                const Point ember{-3 - i * 6.0f, flutter - f * 7};
-                c.Glow(ember, 17 - f * 6, 6 + f * 3,
-                       Fade({255, static_cast<Uint8>(177 - i * 11), 49, 255}, 0.8f - f * 0.63f));
-                c.Line(ember, ember + Point{-8 - f * 13, -3}, 1.4f, Fade(tint, 0.78f - f * 0.58f));
-            }
-            c.Glow({4, -1}, 12, 8, {255, 236, 176, 234});
-            break;
-        case Element::Water:
-            c.Glow({-8, 0}, 40, 16, {43, 145, 220, 125});
-            for (int i = 0; i < 10; ++i) {
-                const float f = i / 9.0f;
-                const float curl = std::sin(time * 25 + f * 7.0f) * (4 + f * 6);
-                const Point p{-i * 5.4f, curl};
-                c.Glow(p, 12, 7 - f * 4, Fade({55, 165, 236, 255}, 0.7f - f * 0.48f));
-                c.Line(p + Point{3, -4}, p + Point{-9, -3}, 1.4f, Fade(silver, 0.8f - f * 0.58f));
-            }
-            c.Arc({-3, 0}, 14, -1.18f, 1.10f, 2.5f, {143, 216, 255, 224});
-            c.Glow({2, 0}, 9, 7, {183, 232, 255, 199});
-            break;
-        case Element::Wind: {
-            const float angle = time * 22;
-            c.Arc({}, 16, angle, angle + 2.8f, 2, Fade(tint, 0.80f));
-            c.Arc({-15, 0}, 10, -angle, -angle + 2.1f, 1, silver);
-            break;
-        }
-        case Element::Electric: {
-            const float arc = std::sin(time * 34) * 5.0f;
-            c.Line({-26, -7}, {-18, 4 + arc}, 2, tint);
-            c.Line({-18, 4 + arc}, {-9, -7 + arc}, 2, tint);
-            c.Line({-9, -7 + arc}, {7, 3}, 2, silver);
-            break;
-        }
-        case Element::Mud:
-            for (int i = 0; i < 4; ++i)
-                c.Gem({-i * 8.0f, std::sin(time * 19 + i * 2) * (4 + i)}, 6 - i, 5 - i * 0.6f, tint);
-            break;
-    }
-}
-
-void DrawSlash(Renderer& renderer, const Camera& camera, Point origin, float radius, bool right,
-               float progress, SDL_Color color) {
-    const Canvas c(renderer, camera, origin, 1, right);
-    const float end = -1.35f + progress * 2.6f;
-    c.Arc({}, radius, end - 1.0f, end, 9, Fade(color, 0.36f * (1 - progress)));
-    c.Arc({}, radius - 5, end - 0.83f, end, 3, Fade(color, 1 - progress));
-    c.Arc({}, radius - 8, end - 0.65f, end, 1.5f, Fade(silver, 1 - progress));
-}
-
-void DrawEnemyStrike(Renderer& renderer, const Camera& camera, Point origin, float radius,
-                     bool right, float progress, std::optional<Element> element, SDL_Color tint,
-                     const EffectSprites* sprites) {
-    if (sprites && element && sprites->Enemy(WeaponEffect::Slash, *element).Get()) {
-        const float angle = std::lerp(-0.72f, 0.57f, progress);
-        const float sign = right ? 1.0f : -1.0f;
-        const Point edge = origin + Point{sign * radius * 0.69f * std::cos(angle),
-                                          radius * 0.69f * std::sin(angle)};
-        Sprite(renderer, camera, sprites->Enemy(WeaponEffect::Slash, *element), edge,
-               radius * (1.15f + 0.35f * progress), (1.0f - progress) * 0.89f, right,
-               sign * angle * 180.0f / pi);
-        return;
-    }
-    DrawSlash(renderer, camera, origin, radius, right, progress, tint);
 }
 
 void DrawEnemyBlast(Renderer& renderer, const Camera& camera, Point origin, float age,

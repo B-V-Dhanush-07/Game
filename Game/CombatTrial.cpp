@@ -25,11 +25,6 @@ constexpr float shotSize = 20.0f;
 float CenterX(const SDL_FRect& box) { return box.x + box.w * 0.5f; }
 float CenterY(const SDL_FRect& box) { return box.y + box.h * 0.5f; }
 
-SDL_FRect ShotBox(const SDL_FRect& origin, float direction) {
-    const float edge = direction > 0.0f ? origin.x + origin.w : origin.x - shotSize;
-    return {edge, CenterY(origin) - shotSize * 0.5f, shotSize, shotSize};
-}
-
 bool WithinTiles(const SDL_FRect& box, float x, float y, float tiles) {
     return std::hypot(CenterX(box) - x, CenterY(box) - y) <= tiles * TileMap::TileSize;
 }
@@ -94,7 +89,10 @@ void CombatTrial::Update(float dt, Player& player, const TileMap& map) {
 
     if (targetHp > 0 && targetShotTimer <= 0.0f && WithinTiles(playerBox, CenterX(target), CenterY(target), 10.0f)) {
         const float direction = CenterX(playerBox) < CenterX(target) ? -1.0f : 1.0f;
-        projectiles.push_back({ShotBox(target, direction), 360.0f * direction, targetElement, false});
+        const auto origin = Art::AttackOrigin(target, Art::Figure::Archer,
+                                              {Art::Motion::BowLoose, visualTime, 0, direction > 0});
+        projectiles.push_back({{origin.x - shotSize * 0.5f, origin.y - shotSize * 0.5f, shotSize, shotSize},
+                               360.0f * direction, targetElement, false});
         targetShotTimer = 1.4f;
         targetRecovery = 0.28f;
     }
@@ -212,7 +210,7 @@ void CombatTrial::Render(Renderer& renderer, const Camera& camera, const Player&
                             elementColors[static_cast<unsigned>(contact.element)], seed, contact.right, effectSprites);
     }
     for (const auto& shot : projectiles) {
-        Art::DrawProjectile(renderer, camera, shot.box, shot.velocity, visualTime, shot.element, shot.fromPlayer, effectSprites, Art::WeaponEffect::Arrow);
+        Art::DrawProjectile(renderer, camera, shot.box, shot.velocity, visualTime, shot.element, shot.fromPlayer, Art::WeaponEffect::Arrow);
     }
 
     for (std::size_t i = 0; i < std::size(elements); ++i) {

@@ -40,7 +40,7 @@ std::optional<Player::ReleasedThrow> Player::TakeThrow() {
     if (!AtContact(Art::Motion::Throw, Art::ThrowRelease)) return std::nullopt;
     attackReleased = true;
     const Art::Pose release{Art::Motion::Throw, animationClock, Art::ThrowRelease, facingRight};
-    return ReleasedThrow{Art::ThrowHand(rect, release), *attackElement, facingRight};
+    return ReleasedThrow{Art::AttackOrigin(rect, Art::Figure::Hero, release), *attackElement, facingRight};
 }
 
 void Player::ReadInput(const Input& input){
@@ -348,10 +348,8 @@ void Player::Render(Renderer& renderer, const Camera& camera) {
     } else if (std::abs(velX) > 25.0f) {
         pose.motion = Art::Motion::Run;
     }
-    Art::DrawFigure(renderer, camera, rect, Art::Figure::Hero, pose, {255, 198, 121, 255});
+    Art::DrawFigure(renderer, camera, rect, Art::Figure::Hero, pose, {255, 198, 121, 255}, std::nullopt, attackElement);
     if (mudTimer > 0.0f)
         Art::DrawResidue(renderer, camera, {rect.x + rect.w * 0.5f, rect.y + rect.h - 3},
                          Element::Mud, animationClock, std::min(1.0f, mudTimer * 3.0f), 0.55f);
-    if (pose.motion == Art::Motion::Throw && attackElement)
-        Art::DrawThrowEnergy(renderer, camera, rect, pose, *attackElement);
 }

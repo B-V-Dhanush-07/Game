@@ -22,17 +22,12 @@ struct Pose {
 
 inline constexpr float ThrowRelease = 0.42f;
 inline constexpr float BladeContact = 0.37f;
-SDL_FPoint ThrowHand(const SDL_FRect& box, const Pose& pose);
-void DrawThrowEnergy(Renderer&, const Camera&, const SDL_FRect&, const Pose&, Element);
-
-void DrawFigure(Renderer&, const Camera&, const SDL_FRect&, Figure, const Pose&, SDL_Color accent, std::optional<Element> uniform = std::nullopt);
+SDL_FPoint AttackOrigin(const SDL_FRect&, Figure, const Pose&);
+void DrawFigure(Renderer&, const Camera&, const SDL_FRect&, Figure, const Pose&, SDL_Color accent,
+                std::optional<Element> uniform = std::nullopt, std::optional<Element> attack = std::nullopt);
 void DrawProjectile(Renderer&, const Camera&, const SDL_FRect&, float direction, float time,
-                    std::optional<Element>, bool friendly, const EffectSprites* sprites = nullptr,
-                    WeaponEffect weapon = WeaponEffect::Orb, float verticalSpeed = 0.0f);
-void DrawSlash(Renderer&, const Camera&, SDL_FPoint origin, float radius, bool right,
-               float progress, SDL_Color);
-void DrawEnemyStrike(Renderer&, const Camera&, SDL_FPoint origin, float radius, bool right,
-                     float progress, std::optional<Element>, SDL_Color, const EffectSprites*);
+                    std::optional<Element>, bool friendly, WeaponEffect weapon = WeaponEffect::Orb,
+                    float verticalSpeed = 0.0f);
 void DrawEnemyBlast(Renderer&, const Camera&, SDL_FPoint origin, float age, bool right,
                     std::optional<Element>, SDL_Color, const EffectSprites*);
 void DrawBurst(Renderer&, const Camera&, SDL_FPoint origin, float progress, SDL_Color accent, unsigned seed);

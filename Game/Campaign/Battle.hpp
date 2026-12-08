@@ -110,8 +110,6 @@ private:
     bool strikePressed = false;
     float throwCooldown = 0.0f;
     float strikeCooldown = 0.0f;
-    float swing = 0.0f;
-    Element swingElement = Element::Fire;
     float outcomeTime = 0.0f;
     Outcome lastOutcome = Outcome::Neutral;
 };

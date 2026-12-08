@@ -46,7 +46,7 @@ void Battle::Load(std::span<const EnemySpawn> spawns, bool fortress, const Chapt
     soundCooldown = 0.0f;
     mudCharges = 3;
     throwPressed = strikePressed = false;
-    throwCooldown = strikeCooldown = swing = outcomeTime = 0.0f;
+    throwCooldown = strikeCooldown = outcomeTime = 0.0f;
     for (const auto& spawn : spawns) {
         const float size = IsBoss(spawn.kind) ? 122.0f : 74.0f;
         const float x = spawn.column * TileMap::TileSize + 5.0f;
@@ -94,7 +94,6 @@ void Battle::Update(float dt, Player& player, const TileMap& map, float wind, bo
     std::erase_if(arcs, [](const Arc& arc) { return arc.remaining <= 0.0f; });
     throwCooldown -= dt;
     strikeCooldown -= dt;
-    swing -= dt;
     outcomeTime -= dt;
     if (player.GetHealth().IsDead()) {
         throwPressed = strikePressed = false;
@@ -105,7 +104,6 @@ void Battle::Update(float dt, Player& player, const TileMap& map, float wind, bo
         shots.push_back({{release->hand.x - 10.0f, release->hand.y - 10.0f, 20.0f, 20.0f},
                          690.0f * direction, 0.0f, release->element, 0, true});
         if (release->element == Element::Mud) --mudCharges;
-        AddImpact(release->hand, Art::ImpactStyle::Clash, Color(release->element), release->right);
         if (audio) audio->Cast(release->element, false);
     }
     if (throwPressed && throwCooldown <= 0.0f && (selected != Element::Mud || mudCharges > 0) &&
@@ -114,8 +112,6 @@ void Battle::Update(float dt, Player& player, const TileMap& map, float wind, bo
     }
     if (const auto blade = player.TakeStrike()) {
         Strike(player, *blade, map);
-        swing = 0.23f;
-        swingElement = *blade;
         if (audio && soundCooldown <= 0.0f) audio->Cast(*blade, false, true);
     }
     if (strikePressed && strikeCooldown <= 0.0f && meleeAllowed && player.BeginStrike(selected))
@@ -221,8 +217,13 @@ void Battle::Attack(Enemy& enemy, Player& player, const TileMap& map) {
         if (SDL_HasRectIntersectionFloat(&zone, &target)) player.TakeDamage(50, MidX(zone));
         return;
     }
-    const float x = MidX(enemy.box);
-    const float y = IsBoss(enemy.kind) && pattern == 0 ? 606.0f : MidY(enemy.box);
+    SDL_FPoint origin{MidX(enemy.box), IsBoss(enemy.kind) && pattern == 0 ? 606.0f : MidY(enemy.box)};
+    if (enemy.kind == Archer || enemy.kind == Caster) {
+        const bool bow = enemy.kind == Archer;
+        origin = Art::AttackOrigin(enemy.box, bow ? Art::Figure::Archer : Art::Figure::Caster,
+                                   {bow ? Art::Motion::BowLoose : Art::Motion::CastRelease, visualTime, 0, dir > 0});
+    }
+    const auto [x, y] = origin;
     const float speed = enemy.kind == Caster ? 260.0f : 370.0f;
     const float vy = enemy.kind == Caster
         ? std::clamp((MidY(target) - y) * 1.3f, -250.0f, 250.0f) : 0.0f;
@@ -652,9 +653,6 @@ void Battle::Render(Renderer& renderer, const Camera& camera, const Player& play
         if (enemy.mudTime > 0.0f && enemy.hp > 0)
             Art::DrawResidue(renderer, camera, {MidX(box), box.y + box.h - 3.0f}, Element::Mud,
                              visualTime, std::min(1.0f, enemy.mudTime * 3.0f), 0.56f);
-        if (pose.motion == Art::Motion::Strike)
-            Art::DrawEnemyStrike(renderer, camera, {MidX(box), MidY(box)}, boss ? 83.0f : 63.0f,
-                                 pose.right, 1.0f - enemy.actionTime / 0.28f, enemy.element, color, effectSprites);
         if (enemy.hp <= 0) continue;
         if (enemy.windup > 0.0f) {
             if (boss)
@@ -677,7 +675,7 @@ void Battle::Render(Renderer& renderer, const Camera& camera, const Player& play
     for (const auto& arc : arcs)
         Art::DrawChain(renderer, camera, arc.from, arc.to, visualTime, arc.remaining / 0.28f);
     for (const auto& shot : shots)
-        Art::DrawProjectile(renderer, camera, shot.box, shot.vx, visualTime, shot.element, shot.friendly, effectSprites,
+        Art::DrawProjectile(renderer, camera, shot.box, shot.vx, visualTime, shot.element, shot.friendly,
                             shot.weapon, shot.vy);
     for (const auto& impact : impacts) {
         if (impact.bombElement)
@@ -689,11 +687,6 @@ void Battle::Render(Renderer& renderer, const Camera& camera, const Player& play
         else
             Art::DrawImpact(renderer, camera, impact.at, impact.style, impact.age, impact.color,
                             static_cast<unsigned>(std::max(0.0f, impact.at.x)), impact.right, effectSprites);
-    }
-    if (swing > 0.0f) {
-        const auto& box = player.GetRect();
-        Art::DrawSlash(renderer, camera, {MidX(box), MidY(box)}, 77.0f, player.IsFacingRight(),
-                       1.0f - swing / 0.23f, Color(swingElement));
     }
     if (zoom != 1.0f) SDL_SetRenderScale(renderer.GetSDLRenderer(), 1, 1);
     if (activeBoss) {
