@@ -1,5 +1,6 @@
 extends Node2D
 
+const DUEL = preload("res://duel.gd")
 const RUNNER = preload("res://runner.tscn")
 const SPAWN := Vector2(125, 510)
 const TERRAIN := [
@@ -10,6 +11,7 @@ const TERRAIN := [
 const BUTTONS := [&"left", &"right", &"dash", &"jump", &"pause"]
 const LABELS := ["LEFT", "RIGHT", "DASH", "JUMP", "PAUSE"]
 
+var duel
 var runner = RUNNER.instantiate()
 var fingers: Dictionary[int, StringName] = {}
 var saw_touch := false
@@ -24,6 +26,9 @@ func _ready() -> void:
 	_bind(&"dash", KEY_SHIFT, KEY_X, JOY_BUTTON_B)
 	_bind(&"pause", KEY_ESCAPE, 0, JOY_BUTTON_START)
 	_bind(&"reset", KEY_R)
+	_bind(&"combat", KEY_C)
+	_bind(&"throw", KEY_J, 0, JOY_BUTTON_X)
+	_bind(&"blade", KEY_K, 0, JOY_BUTTON_Y)
 	var left_axis := InputEventJoypadMotion.new()
 	left_axis.axis = JOY_AXIS_LEFT_X
 	left_axis.axis_value = -1
@@ -95,6 +100,15 @@ func _input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"pause", false):
 		_toggle_pause()
 	elif not get_tree().paused and not ignore_keyboard:
+		if event.is_action_pressed(&"combat", false):
+			call_deferred("_toggle_duel")
+		elif duel != null:
+			if event.is_action_pressed(&"throw", false):
+				duel.act(&"throw")
+			elif event.is_action_pressed(&"blade", false):
+				duel.act(&"dash_slash" if runner.dash_left > 0 else &"blade")
+			elif event is InputEventKey and event.pressed and event.physical_keycode in range(KEY_1, KEY_6):
+				duel.element = event.physical_keycode - KEY_1
 		jump_edge = jump_edge or event.is_action_pressed(&"jump", false)
 		dash_edge = dash_edge or event.is_action_pressed(&"dash", false)
 
@@ -114,15 +128,39 @@ func _toggle_pause() -> void:
 	get_tree().paused = not get_tree().paused
 	queue_redraw()
 
-func _physics_process(_delta: float) -> void:
+func _toggle_duel() -> void:
+	if duel == null:
+		duel = DUEL.new()
+		duel.hero = runner
+		add_child(duel)
+	else:
+		remove_child(duel)
+		duel.queue_free()
+		duel = null
+	_reset_runner()
+
+func _reset_runner() -> void:
+	remove_child(runner)
+	runner.queue_free()
+	runner = RUNNER.instantiate()
+	_spawn()
+	_release_controls()
+	if duel != null:
+		remove_child(duel)
+		duel.queue_free()
+		duel = DUEL.new()
+		duel.hero = runner
+		add_child(duel)
+
+func _physics_process(delta: float) -> void:
 	if get_tree().paused:
 		return
 	if Input.is_action_just_pressed(&"reset") or runner.position.y > 780:
-		remove_child(runner)
-		runner.queue_free()
-		runner = RUNNER.instantiate()
-		_spawn()
-		_release_controls()
+		_reset_runner()
+	if duel != null:
+		duel.tick(delta)
+		if duel.hp <= 0:
+			return
 	if ignore_keyboard and not Input.is_anything_pressed():
 		ignore_keyboard = false
 	var left := &"left" in fingers.values() or (not ignore_keyboard and Input.is_action_pressed(&"left"))
@@ -140,7 +178,7 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	draw_string(font, Vector2(28, 40), "SHADOW WORLD  /  MOVEMENT SANDBOX",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#d3e3e3"))
-	draw_string(font, Vector2(28, 72), "A / D  Move    Space  Jump    Shift / X  Dash    R  Reset    Esc  Pause",
+	draw_string(font, Vector2(28, 72), "A / D  Move    Space  Jump    Shift / X  Dash    R  Reset    Esc  Pause    C  Duel",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#a7bbc7"))
 	if saw_touch or OS.has_feature("mobile"):
 		for i in BUTTONS.size():

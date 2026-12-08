@@ -85,3 +85,5 @@ Use **A / D** to move, **Space** to jump, **Shift / X** to dash, **R** to reset,
 To test Android, install matching Godot export templates and configure the Android SDK and JDK in the editor. In **Project → Export**, add an Android preset, choose a package ID, and export a debug APK. Install it on a test device using `adb install path/to/debug.apk`. Run the course in landscape and check multitouch, pause, app switching, frame timing, and device safe areas. An Android APK and on-device measurements are pending.
 
 See the [development plan](docs/Phase_1_Plan.md) for the phase gates.
+
+Press **C** in the sandbox to toggle the Phase 2 duel. Use **1–5** to select an element, **J** to throw, and **K** to strike. Press **K** during a dash for a longer slash. Press **R** to retry. Run the combat regression with `godot --headless --path movement_sandbox --script res://tests/duel.gd`.
