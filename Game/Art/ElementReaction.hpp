@@ -6,7 +6,7 @@ namespace Art {
 enum class ImpactStyle {
     Fire, Water, Wind, Electric, Mud, Steam, Blood, Clash,
     FannedFire, ChargedWater, MudSpray, Plasma, MoltenClods,
-    MistVortex, ThunderVortex, DustSpiral, GroundedSparks,
+    MistVortex, ThunderVortex, DustSpiral, GroundedSparks, PassThrough, ScatteredEmbers,
 };
 
 constexpr ImpactStyle StyleFor(std::optional<Element> element) {
@@ -35,7 +35,14 @@ struct OrderedReaction {
     constexpr unsigned Index() const {
         return static_cast<unsigned>(player) * 5 + static_cast<unsigned>(enemy);
     }
-    constexpr ImpactStyle Core() const { return CombinationStyle(enemy, player); }
+    // Projectile examples in docs/Game_logic.md §6.6 are directional.
+    constexpr ImpactStyle Core() const {
+        if (Result() == Outcome::Neutral) return ImpactStyle::PassThrough;
+        if (enemy == Element::Fire && player == Element::Wind) return ImpactStyle::ScatteredEmbers;
+        if (enemy == Element::Fire && player == Element::Mud) return ImpactStyle::Steam;
+        if (enemy == Element::Mud && player != Element::Mud) return ImpactStyle::Mud;
+        return CombinationStyle(enemy, player);
+    }
     constexpr Outcome Result() const { return ResolveElementContest(enemy, player); }
 };
 }

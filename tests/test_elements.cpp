@@ -22,13 +22,23 @@ int main() {
     };
     constexpr std::string_view expected[] = {"SCCNC", "CSNCC", "BNSCC", "NBNSC", "CCCCS"};
 
+    using Art::ImpactStyle;
+    using enum Art::ImpactStyle;
+    constexpr Art::ImpactStyle cores[5][5] = {
+        {Fire, Steam, ScatteredEmbers, PassThrough, Steam},
+        {Steam, Water, PassThrough, ChargedWater, MudSpray},
+        {FannedFire, PassThrough, Wind, ThunderVortex, DustSpiral},
+        {PassThrough, ChargedWater, PassThrough, Electric, GroundedSparks},
+        {Mud, Mud, Mud, Mud, Mud},
+    };
+
     bool passed = true;
     for (std::size_t enemy = 0; enemy < std::size(elements); ++enemy) {
         for (std::size_t player = 0; player < std::size(elements); ++player) {
             const Art::OrderedReaction reaction{elements[player], elements[enemy], true, false};
             if (reaction.Index() != player * std::size(elements) + enemy ||
                 Code(reaction.Result()) != expected[enemy][player] ||
-                reaction.Core() != Art::CombinationStyle(elements[enemy], elements[player])) {
+                reaction.Core() != cores[enemy][player]) {
                 std::cerr << "Unexpected matchup at row " << enemy << ", column " << player << '\n';
                 passed = false;
             }
@@ -45,7 +55,6 @@ int main() {
         std::cerr << "Void against Void should be neutral\n";
         passed = false;
     }
-    using Art::ImpactStyle;
     constexpr std::array reactions{
         ImpactStyle::Steam, ImpactStyle::FannedFire, ImpactStyle::Plasma, ImpactStyle::MoltenClods,
         ImpactStyle::MistVortex, ImpactStyle::ChargedWater, ImpactStyle::MudSpray,

@@ -135,12 +135,9 @@ void CombatTrial::ResolveProjectiles(Player& player) {
             RecordOutcome(outcome);
             const float x = (CenterX(shot.box) + CenterX(incoming.box)) * 0.5f;
             const float y = (CenterY(shot.box) + CenterY(incoming.box)) * 0.5f;
-            const auto style = Art::CombinationStyle(incoming.element, shot.element);
             const bool right = shot.velocity > 0.0f;
-            std::optional<Art::OrderedReaction> reaction;
-            if (incoming.element)
-                reaction = Art::OrderedReaction{shot.element, *incoming.element, right, incoming.velocity > 0.0f};
-            contacts.push_back({{x, y}, shot.element, 0.0f, reaction, style, right});
+            const Art::OrderedReaction reaction{shot.element, incoming.element, right, incoming.velocity > 0.0f};
+            contacts.push_back({{x, y}, shot.element, 0.0f, reaction, reaction.Core(), right});
             if (outcome == Outcome::Neutral) continue;
 
             shot.alive = false;

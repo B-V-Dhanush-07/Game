@@ -262,7 +262,12 @@ void Battle::StepShots(float dt, Player& player, const TileMap& map, float wind)
             const SDL_FPoint at{(MidX(thrown.box) + MidX(incoming.box)) * 0.5f,
                                 (MidY(thrown.box) + MidY(incoming.box)) * 0.5f};
             PlayClash(incoming.element, *thrown.element, outcome);
-            Flash(outcome, at);
+            if (outcome == Outcome::Neutral && incoming.element) {
+                lastOutcome = outcome;
+                outcomeTime = 0.9f;
+            } else {
+                Flash(outcome, at);
+            }
             if (incoming.element) {
                 const Art::OrderedReaction reaction{*thrown.element, *incoming.element,
                                                     thrown.vx > 0.0f, incoming.vx > 0.0f};
@@ -270,7 +275,9 @@ void Battle::StepShots(float dt, Player& player, const TileMap& map, float wind)
             }
             if (outcome == Outcome::Neutral) continue;
             AddSpill(at, *thrown.element, true, map);
-            if (incoming.element) AddSpill(at, *incoming.element, false, map);
+            if (incoming.element &&
+                !(incoming.element == Element::Fire && outcome == Outcome::Counter))
+                AddSpill(at, *incoming.element, false, map);
             if ((thrown.element == Element::Wind || incoming.element == Element::Wind) &&
                 RetributionRange(player.GetRect(), thrown.box, 2.0f))
                 player.ElementImpulse(std::copysign(340.0f, MidX(player.GetRect()) - at.x), -120.0f);

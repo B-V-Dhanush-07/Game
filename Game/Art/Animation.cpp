@@ -650,6 +650,8 @@ void DrawBurst(Renderer& renderer, const Camera& camera, Point origin, float pro
 float ImpactLifetime(ImpactStyle style) {
     switch (style) {
         case ImpactStyle::Clash: return 0.32f;
+        case ImpactStyle::PassThrough: return 0.22f;
+        case ImpactStyle::ScatteredEmbers: return 0.64f;
         case ImpactStyle::Wind:
         case ImpactStyle::Electric: return 0.68f;
         case ImpactStyle::Water:
@@ -884,6 +886,40 @@ void DrawOrderedReaction(Renderer& renderer, const Camera& camera, Point origin,
         ? reaction.enemyRight : reaction.playerRight;
     const auto outcome = reaction.Result();
 
+    const Canvas c(renderer, camera, origin, 1.0f, reaction.playerRight);
+    const float fade = 1.0f - progress;
+    if (core == ImpactStyle::PassThrough) {
+        const float distance = 42.0f * progress;
+        c.Line({distance - 14, -3}, {distance, -3}, 2, Fade(playerColor, fade * 0.42f));
+        const float enemyDistance = reaction.enemyRight == reaction.playerRight ? distance : -distance;
+        c.Line({enemyDistance, 3}, {enemyDistance - std::copysign(14.0f, enemyDistance), 3},
+               2, Fade(enemyColor, fade * 0.42f));
+        return;
+    }
+    if (core == ImpactStyle::ScatteredEmbers) {
+        for (int i = 0; i < 18; ++i) {
+            const float speed = 28.0f + (seed + i * 33) % 102;
+            const Point ember{speed * progress, (i - 8) * 5.0f * progress};
+            c.Line(ember, ember + Point{-12 * fade, 2}, 2 * fade,
+                   Fade(enemyColor, fade * fade));
+        }
+        c.Arc({52 * progress, 0}, 12 + 27 * progress, -1.1f, 1.1f, 2 * fade, Fade(playerColor, fade));
+        return;
+    }
+    if (reaction.enemy == Element::Electric && reaction.player == Element::Water) {
+        const Point end{-124 * progress, 9 * progress};
+        DrawImpact(renderer, camera, origin + Point{end.x * playerDirection, end.y}, ImpactStyle::Water,
+                   age, playerColor, seed, !reaction.playerRight, sprites);
+        DrawChain(renderer, camera, origin, origin + Point{end.x * playerDirection, end.y}, age, fade);
+        return;
+    }
+    if (reaction.enemy == Element::Fire && reaction.player == Element::Mud) {
+        DrawImpact(renderer, camera, origin, core, age, playerColor, seed, coreRight, sprites);
+        DrawResidue(renderer, camera, origin + Point{22 * progress * playerDirection, 9}, Element::Mud,
+                    age, fade, 0.7f);
+        return;
+    }
+
     float playerTravel = 32.0f * progress;
     float enemyTravel = -32.0f * progress;
     switch (outcome) {
@@ -895,10 +931,7 @@ void DrawOrderedReaction(Renderer& renderer, const Camera& camera, Point origin,
             playerTravel = -22.0f * progress;
             enemyTravel = -106.0f * progress;
             break;
-        case Outcome::Neutral:
-            playerTravel = 84.0f * progress;
-            enemyTravel = -84.0f * progress;
-            break;
+        case Outcome::Neutral: break;
         case Outcome::Same:
             playerTravel = -62.0f * progress;
             enemyTravel = 62.0f * progress;
@@ -906,14 +939,16 @@ void DrawOrderedReaction(Renderer& renderer, const Camera& camera, Point origin,
     }
 
     // The primary mixed burst retains the physical direction of its wind source.
-    DrawImpact(renderer, camera, origin, core, age, playerColor, seed, coreRight, sprites);
+    DrawImpact(renderer, camera, origin, core, age,
+               reaction.enemy == Element::Mud ? enemyColor : playerColor, seed, coreRight, sprites);
 
     // Each side carries its own element from contact into the aftermath.
     const float lift = std::sin(progress * pi);
     const Point playerWake = origin + Point{playerDirection * (playerTravel - 17.0f), -17.0f * lift};
     const Point enemyWake = origin + Point{playerDirection * (enemyTravel + 17.0f), 12.0f * lift};
-    if (age < ImpactLifetime(StyleFor(reaction.player)))
-        DrawImpact(renderer, camera, playerWake, StyleFor(reaction.player), age, playerColor,
+    const float playerAge = reaction.enemy == Element::Mud ? age * 2.1f : age;
+    if (playerAge < ImpactLifetime(StyleFor(reaction.player)))
+        DrawImpact(renderer, camera, playerWake, StyleFor(reaction.player), playerAge, playerColor,
                    seed + 17, reaction.playerRight, sprites);
     if (age < ImpactLifetime(StyleFor(reaction.enemy)))
         DrawImpact(renderer, camera, enemyWake, StyleFor(reaction.enemy), age, enemyColor,
@@ -921,8 +956,12 @@ void DrawOrderedReaction(Renderer& renderer, const Camera& camera, Point origin,
 
     // The breakup retains each element's own motion even after the initial sprites fade.
     const float opacity = std::sin(progress * pi) * (1.0f - 0.55f * progress);
-    DrawResidue(renderer, camera, playerWake, reaction.player, age, opacity, 0.62f);
-    DrawResidue(renderer, camera, enemyWake, reaction.enemy, age + 0.16f, opacity, 0.62f);
+    const auto drawWake = [&](Point wake, Element element, float time) {
+        if (element == Element::Fire || element == Element::Water || element == Element::Mud)
+            DrawResidue(renderer, camera, wake, element, time, opacity, 0.62f);
+    };
+    if (reaction.enemy != Element::Mud) drawWake(playerWake, reaction.player, age);
+    drawWake(enemyWake, reaction.enemy, age + 0.16f);
 }
 
 void DrawResidue(Renderer& renderer, const Camera& camera, Point origin, Element element,
