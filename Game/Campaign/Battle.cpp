@@ -20,6 +20,22 @@ constexpr SDL_FRect Pillar(int index) {
 
 bool IsBoss(EnemyKind kind) { return kind >= Warden; }
 
+enum class BossHazard { None, Sweep, Column };
+
+BossHazard HazardFor(EnemyKind kind, int phase, int pattern) {
+    if (kind == Warden && pattern == 1) return BossHazard::Sweep;
+    if (((kind == BellPriest || (kind == TowerBoss && phase > 0)) && pattern == 1) ||
+        ((kind == Warden || kind == Duelist) && pattern == 2)) return BossHazard::Column;
+    return BossHazard::None;
+}
+
+SDL_FRect HazardBounds(BossHazard hazard, const SDL_FRect& boss, float targetX, bool right) {
+    const float floor = boss.y + boss.h;
+    if (hazard == BossHazard::Sweep)
+        return {MidX(boss) - (right ? 0.0f : 160.0f), floor - 53, 160, 53};
+    return {targetX - 40, floor - 360, 80, 360};
+}
+
 float Distance(const SDL_FRect& a, const SDL_FRect& b) {
     return std::hypot(MidX(a) - MidX(b), MidY(a) - MidY(b));
 }
@@ -186,9 +202,20 @@ void Battle::Attack(Enemy& enemy, Player& player, const TileMap& map) {
     const int pattern = enemy.attack++ % 3;
     const bool sword = enemy.kind == Blade || enemy.kind == Shield || enemy.kind == Bomber ||
                        enemy.kind == Duelist || (enemy.kind == TowerBoss && enemy.phase == 0);
-    if (enemy.kind == Duelist && pattern == 2) {
-        const SDL_FRect zone{enemy.strikeX - 36.0f, 280.0f, 72.0f, 360.0f};
-        if (SDL_HasRectIntersectionFloat(&zone, &target)) player.TakeDamage(50, MidX(zone));
+    const auto hazard = HazardFor(enemy.kind, enemy.phase, pattern);
+    if (hazard != BossHazard::None) {
+        const auto bounds = HazardBounds(hazard, enemy.box, enemy.strikeX, enemy.right);
+        const SDL_FPoint impact{MidX(bounds), bounds.y + bounds.h - 6};
+        const auto effect = enemy.element.value_or(Element::Electric);
+        AddImpact(impact, Art::StyleFor(effect), Color(effect), enemy.right);
+        if (hazard == BossHazard::Sweep) {
+            enemy.actionArt = Art::WeaponEffect::Slash;
+            if (SDL_HasRectIntersectionFloat(&bounds, &target))
+                HitPlayer(player, 25, {MidX(enemy.box), MidY(enemy.box)}, enemy.element, map);
+        } else if (SDL_HasRectIntersectionFloat(&bounds, &target)) {
+            player.TakeDamage(50, MidX(bounds));
+        }
+        enemy.cooldown = hazard == BossHazard::Sweep ? 0.85f : 1.05f;
         return;
     }
     if (sword) {
@@ -204,19 +231,6 @@ void Battle::Attack(Enemy& enemy, Player& player, const TileMap& map) {
         return;
     }
 
-    if (enemy.kind == Warden && pattern == 1) {
-        enemy.actionArt = Art::WeaponEffect::Slash;
-        const SDL_FRect sweep{dir < 0.0f ? MidX(enemy.box) - 160.0f : MidX(enemy.box),
-                             587.0f, 160.0f, 53.0f};
-        if (SDL_HasRectIntersectionFloat(&sweep, &target)) HitPlayer(player, 25, {MidX(enemy.box), MidY(enemy.box)}, enemy.element, map);
-        return;
-    }
-    if ((enemy.kind == BellPriest || enemy.kind == TowerBoss || enemy.kind == Warden) &&
-        ((enemy.kind != Warden && pattern == 1) || (enemy.kind == Warden && pattern == 2))) {
-        const SDL_FRect zone{enemy.strikeX - 40.0f, 270.0f, 80.0f, 370.0f};
-        if (SDL_HasRectIntersectionFloat(&zone, &target)) player.TakeDamage(50, MidX(zone));
-        return;
-    }
     SDL_FPoint origin{MidX(enemy.box), IsBoss(enemy.kind) && pattern == 0 ? 606.0f : MidY(enemy.box)};
     if (enemy.kind == Archer || enemy.kind == Caster) {
         const bool bow = enemy.kind == Archer;
@@ -658,14 +672,31 @@ void Battle::Render(Renderer& renderer, const Camera& camera, const Player& play
             if (boss)
                 Art::DrawSigil(renderer, camera, {MidX(box), box.y + box.h}, 16.0f + 8.0f * pose.progress,
                                visualTime * 2, {255, 196, 98, 255});
-            const int pattern = enemy.attack % 3;
-            if (((enemy.kind == BellPriest || (enemy.kind == TowerBoss && enemy.phase > 0)) && pattern == 1) ||
-                ((enemy.kind == Warden || enemy.kind == Duelist) && pattern == 2))
-                World(renderer, camera, {enemy.strikeX - 40.0f, 634.0f, 80.0f, 6.0f}, color);
-            if (enemy.kind == Warden && pattern == 1) {
-                const float x = MidX(player.GetRect()) < MidX(box) ? MidX(box) - 160.0f : MidX(box);
-                World(renderer, camera, {x, 627.0f, 160.0f, 6.0f}, color);
+            const auto hazard = HazardFor(enemy.kind, enemy.phase, enemy.attack % 3);
+            if (hazard != BossHazard::None) {
+                const auto bounds = HazardBounds(hazard, box, enemy.strikeX, enemy.right);
+                const SDL_Color marker = enemy.element ? color : SDL_Color{228, 171, 253, 255};
+                const float charge = std::clamp(pose.progress, 0.0f, 1.0f);
+                const float base = bounds.y + bounds.h;
+                World(renderer, camera, bounds, {marker.r, marker.g, marker.b,
+                      static_cast<Uint8>(18 + 38 * charge)});
+                World(renderer, camera, {bounds.x, base - 5, bounds.w, 5}, marker);
+                World(renderer, camera, {bounds.x, bounds.y, 2, bounds.h}, marker);
+                World(renderer, camera, {bounds.x + bounds.w - 2, bounds.y, 2, bounds.h}, marker);
+                for (int i = 0; i < 3; ++i)
+                    Art::DrawSigil(renderer, camera, {bounds.x + bounds.w * (i + 1) / 4.0f, base - 4},
+                                   6 + 7 * charge, visualTime * 3, marker);
             }
+        }
+        if (boss && enemy.actionTime > 0 && enemy.attack > 0 &&
+            HazardFor(enemy.kind, enemy.phase, (enemy.attack - 1) % 3) == BossHazard::Column) {
+            const auto bounds = HazardBounds(BossHazard::Column, box, enemy.strikeX, enemy.right);
+            const float flash = std::clamp((enemy.actionTime - 0.14f) / 0.14f, 0.0f, 1.0f);
+            const float width = 4 + 24 * flash;
+            const auto alpha = static_cast<Uint8>(160 * flash);
+            if (alpha > 0)
+                World(renderer, camera, {MidX(bounds) - width * 0.5f, bounds.y, width, bounds.h},
+                      {color.r, color.g, color.b, alpha});
         }
         if (enemy.kind == Warden || enemy.kind == BellPriest) {
             for (int i = 0; i < enemy.seals; ++i)

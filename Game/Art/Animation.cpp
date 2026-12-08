@@ -528,6 +528,13 @@ void DrawFigure(Renderer& renderer, const Camera& camera, const SDL_FRect& box, 
     c.Line(shoulder + Point{-12, 5}, hip + Point{9, -5}, 3, rim);
     c.Line(hip + Point{-14, -2}, hip + Point{14, -2}, 4, hero ? red : ink);
     c.Gem(hip + Point{3, -2}, 3, 3, accent);
+    if (hero) {
+        c.Form({shoulder + Point{-13, 2}, shoulder + Point{7, -1},
+                hip + Point{3, -8}, hip + Point{-8, -10}}, {38, 54, 70, 255});
+        c.Line(shoulder + Point{-13, 3}, hip + Point{-2, -5}, 2, {172, 132, 87, 255});
+        c.Form({hip + Point{-10, 2}, hip + Point{5, 1}, hip + Point{2, 17},
+                hip + Point{-9, 10}}, {123, 37, 56, 255});
+    }
     if (uniform) {
         switch (*uniform) {
             case Element::Fire:
@@ -565,6 +572,27 @@ void DrawFigure(Renderer& renderer, const Camera& camera, const SDL_FRect& box, 
                            4.0f, {187, 132, 86, 255});
                 break;
         }
+    }
+    if (figure == Figure::Warden) {
+        for (float side : {-1.0f, 1.0f}) {
+            const Point plate = shoulder + Point{side * 19, -4};
+            c.Form({plate + Point{-7, 11}, plate + Point{-4, -8}, plate + Point{5, -11},
+                    plate + Point{10, 1}, plate + Point{6, 14}}, {35, 59, 70, 255});
+            c.Line(plate + Point{-4, -8}, plate + Point{5, -11}, 2, {162, 192, 199, 255});
+        }
+    } else if (figure == Figure::BellPriest) {
+        for (int i = 0; i < 3; ++i) {
+            const Point bell = hip + Point{-13.0f + i * 9, 7 + std::sin(pose.time * 8 + i) * 2};
+            c.Line(bell + Point{0, -10}, bell, 1.5f, rim);
+            c.Form({bell + Point{-2, -2}, bell + Point{2, -2}, bell + Point{5, 6},
+                    bell + Point{-5, 6}}, {164, 119, 71, 255});
+            c.Line(bell + Point{-5, 6}, bell + Point{5, 6}, 1.5f, {244, 199, 125, 255});
+        }
+    } else if (figure == Figure::Vayun) {
+        const Point mantle = shoulder + Point{-12, 4};
+        c.Form({mantle + Point{-10, -5}, mantle + Point{12, 1}, hip + Point{-8, 22},
+                hip + Point{-24, 21 + flutter}}, {66, 54, 81, 255});
+        c.Line(mantle + Point{-10, -5}, hip + Point{-24, 21 + flutter}, 2, {182, 164, 209, 255});
     }
     if (hero) {
         const auto scarf = head + Point{-9, 9};
