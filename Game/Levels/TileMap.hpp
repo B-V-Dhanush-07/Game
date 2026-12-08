@@ -37,7 +37,7 @@ class TileMap{
             return static_cast<float>(height*TileSize);
         }
         void Render(Renderer& renderer,const Camera& camera, int viewW,int viewH,int activeCpCol = -1,int activeCpRow = -1, int chapter = 0, float time = 0.0f,
-                    const Texture* materials = nullptr) const;
+                    const Texture* materials = nullptr, const Texture* edges = nullptr) const;
     
     private:
         int width = 0;

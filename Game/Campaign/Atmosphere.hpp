@@ -6,11 +6,13 @@
 
 class Camera;
 class Renderer;
+class TileMap;
 
 class PaintedBackgrounds {
 public:
     void Load(Renderer& renderer);
     void Shutdown();
+    const Texture* TerrainEdges() const { return terrainEdges.Get() ? &terrainEdges : nullptr; }
     const Texture* Details() const { return scenery.Get() ? &scenery : nullptr; }
     bool Draw(Renderer& renderer, const Camera& camera, int chapter, float time) const;
 
@@ -18,12 +20,15 @@ private:
     Texture north;
     Texture south;
     Texture scenery;
+    Texture terrainEdges;
 };
 
 void DrawClimate(Renderer& renderer, const Camera& camera, int chapter, float time, bool painted = false);
 void DrawRouteStructures(Renderer& renderer, const Camera& camera, int chapter, float time, const Texture* details = nullptr);
 void DrawLandmarks(Renderer& renderer, const Camera& camera, int chapter, float time, const Texture* details = nullptr);
-void DrawWeather(Renderer& renderer, int chapter, float time);
+void DrawWeather(Renderer& renderer, int chapter, float time, bool foreground = false);
+void DrawGroundWeather(Renderer& renderer, const Camera& camera, const TileMap& map,
+                       int chapter, float time, float viewWidth);
 
 class CampaignMusic {
 public:

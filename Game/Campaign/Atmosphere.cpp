@@ -78,18 +78,79 @@ void Detail(Renderer& renderer, const Texture& atlas, int cell, SDL_FRect dest, 
 float Wrap(float x, float span) {
     return std::fmod(std::fmod(x, span) + span, span);
 }
+bool Rain(int chapter) { return chapter == 1 || chapter == 5 || chapter == 7 || chapter == 9; }
+
+float Gust(float time) {
+    return 0.55f + 0.29f * std::sin(time * 0.83f) + 0.16f * std::sin(time * 1.7f + 0.6f);
+}
+
+float Noise(unsigned seed) {
+    seed = (seed ^ (seed >> 16)) * 0x7feb352du;
+    seed = (seed ^ (seed >> 15)) * 0x846ca68bu;
+    return static_cast<float>((seed ^ (seed >> 16)) & 0xffffu) / 65535.0f;
+}
+
+class WeatherBatch {
+public:
+    explicit WeatherBatch(Renderer& renderer) : raw(renderer.GetSDLRenderer()) {}
+    ~WeatherBatch() { Flush(); }
+
+    void Streak(SDL_FPoint head, SDL_FPoint tail, float width, SDL_Color color) {
+        const float length = std::hypot(head.x - tail.x, head.y - tail.y);
+        if (length < 0.01f) return;
+        const SDL_FPoint edge{(tail.y - head.y) * width / length, (head.x - tail.x) * width / length};
+        const SDL_FPoint a{head.x + edge.x, head.y + edge.y};
+        const SDL_FPoint b{head.x - edge.x, head.y - edge.y};
+        const SDL_Color transparent{color.r, color.g, color.b, 0};
+        Triangle(a, b, tail, color, color, transparent);
+    }
+
+    void Soft(SDL_FPoint center, float rx, float ry, SDL_Color color) {
+        constexpr int sides = 8;
+        const SDL_Color transparent{color.r, color.g, color.b, 0};
+        const auto edge = [&](int i) {
+            const float a = i * 2.0f * std::numbers::pi_v<float> / sides;
+            return SDL_FPoint{center.x + std::cos(a) * rx, center.y + std::sin(a) * ry};
+        };
+        for (int i = 0; i < sides; ++i)
+            Triangle(center, edge(i), edge(i + 1), color, transparent, transparent);
+    }
+
+private:
+    void Triangle(SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, SDL_Color ca, SDL_Color cb, SDL_Color cc) {
+        if (count + 3 > vertices.size()) Flush();
+        const auto vertex = [](SDL_FPoint point, SDL_Color color) {
+            return SDL_Vertex{point, {color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, color.a / 255.0f}, {}};
+        };
+        vertices[count++] = vertex(a, ca);
+        vertices[count++] = vertex(b, cb);
+        vertices[count++] = vertex(c, cc);
+    }
+
+    void Flush() {
+        if (count) SDL_RenderGeometry(raw, nullptr, vertices.data(), static_cast<int>(count), nullptr, 0);
+        count = 0;
+    }
+
+    SDL_Renderer* raw;
+    std::array<SDL_Vertex, 2304> vertices;
+    std::size_t count = 0;
+};
+
 }
 
 void PaintedBackgrounds::Load(Renderer& renderer) {
     north.Load(renderer.GetSDLRenderer(), "Assets/Backgrounds/NorthernRegions.png");
     south.Load(renderer.GetSDLRenderer(), "Assets/Backgrounds/SouthernRegions.png");
     scenery.Load(renderer.GetSDLRenderer(), "Assets/Scenery/WorldDetails.png");
+    terrainEdges.Load(renderer.GetSDLRenderer(), "Assets/Terrain/TerrainEdges.png");
 }
 
 void PaintedBackgrounds::Shutdown() {
     north.Destroy();
     south.Destroy();
     scenery.Destroy();
+    terrainEdges.Destroy();
 }
 
 bool PaintedBackgrounds::Draw(Renderer& renderer, const Camera& camera, int chapter, float time) const {
@@ -186,7 +247,7 @@ void DrawClimate(Renderer& renderer, const Camera& camera, int chapter, float ti
         Rect(renderer, {tower + 15, horizon - 96, 9, 15}, {251, 175, 99, 255});
     }
     if (!painted) Rect(renderer, {0, horizon + 48, 1280, 156}, palette.near);
-    if (chapter == 2 || chapter == 4 || chapter == 5 || chapter == 7) {
+    if (chapter == 5 || chapter == 7) {
         auto haze = Mix(palette.low, palette.accent, chapter == 2 ? 0.25f : 0.05f);
         for (int i = 0; i < 15; ++i) {
             const float speed = chapter == 2 ? 91.0f : chapter == 5 ? 60.0f : 28.0f;
@@ -296,7 +357,7 @@ void DrawLandmarks(Renderer& renderer, const Camera& camera, int chapter, float 
             const float width = tree ? height : 102.0f;
             const float gust = std::sin(time * 1.9f + column * 0.45f) + 0.35f * std::sin(time * 4.5f + column);
             Detail(renderer, *details, tree ? (chapter == 0 || chapter == 7 ? 8 : 9) : (wooded ? 10 : 11),
-                   {x - width * 0.5f, bottom - height, width, height}, tree ? 2.8f * gust : 0.0f);
+                   {x - width * 0.5f, bottom - height, width, height}, tree ? 2.1f * gust + (Rain(chapter) ? -10.0f : 4.5f) * Gust(time) : 0.0f);
         }
         for (const auto& landmark : layouts[chapter]) {
             const float x = (landmark.column + 0.5f) * TileMap::TileSize - camera.x;
@@ -420,42 +481,107 @@ void DrawLandmarks(Renderer& renderer, const Camera& camera, int chapter, float 
     }
 }
 
-void DrawWeather(Renderer& renderer, int chapter, float time) {
+void DrawWeather(Renderer& renderer, int chapter, float time, bool foreground) {
     const auto& palette = palettes[chapter];
-    const bool rain = chapter == 1 || chapter == 5 || chapter == 7 || chapter == 9;
-    const bool rising = chapter == 3 || chapter == 4 || chapter == 8;
+    const bool rain = Rain(chapter);
+    const bool snow = chapter == 0;
     const bool sand = chapter == 2;
     const bool leaves = chapter == 6;
-    const float speed = rain ? 435.0f : rising ? -37.0f : sand ? 16.0f : 44.0f;
-    const float drift = sand ? 170.0f : rain ? -126.0f : leaves ? 55.0f : 27.0f;
-    auto* raw = renderer.GetSDLRenderer();
-    for (int i = 0; i < (rain ? 96 : sand ? 78 : 55); ++i) {
-        const float depth = 0.48f + (i % 9) * 0.095f;
-        const float wiggle = std::sin(time * 2.2f + i * 1.8f) * (leaves ? 34 : 12);
-        const float x = Wrap(i * 193.73f + time * drift * depth + wiggle, 1340.0f) - 30;
-        const float y = Wrap(i * 103.239f + time * speed * depth, 740.0f) - 10;
-        auto color = Mix(palette.accent, palette.low, 0.3f + (i % 3) * 0.14f);
-        color.a = static_cast<Uint8>(57 + depth * 120);
-        SDL_SetRenderDrawColor(raw, color.r, color.g, color.b, color.a);
-        if (rain) {
-            const float tilt = chapter == 5 ? 12.0f : 6.0f;
-            SDL_RenderLine(raw, x, y, x - tilt * depth, y + 24.0f * depth);
-        } else if (sand) {
-            SDL_RenderLine(raw, x, y, x + 18.0f * depth, y - 2.0f);
-        } else if (leaves) {
-            Peak(renderer, x, y + 4, 5 + 5 * std::abs(std::sin(time * 6 + i)), 7, color, wiggle * 0.17f);
-        } else {
-            const float size = depth * (rising ? 2.3f : 3.5f);
-            Rect(renderer, {x, y, size, size}, color);
-            if (chapter == 0 && i % 6 == 0) Rect(renderer, {x - size, y + 1, size * 3, 1}, color);
+    const float gust = Gust(time);
+    const float drift = time * 90.0f - 32.0f * std::cos(time * 0.83f) - 9.0f * std::cos(time * 1.7f + 0.6f);
+    const int count = rain ? (foreground ? 105 : 172) : snow ? (foreground ? 54 : 132)
+        : sand ? (foreground ? 65 : 104) : (foreground ? 32 : 64);
+    WeatherBatch batch(renderer);
+
+    if (sand || (!foreground && chapter == 4)) {
+        const unsigned clouds = foreground ? 8 : 21;
+        for (unsigned i = 0; i < clouds; ++i) {
+            const float seed = Noise(i + 410);
+            const float x = Wrap(151.0f * i + (foreground ? 280.0f : 0.0f) + drift * (sand ? 1.9f : 0.31f), 1820) - 270;
+            const float y = (sand ? (foreground ? 390.0f : 315.0f) : 520.0f) + 170 * seed + std::sin(time * 2 + i) * 28;
+            auto tint = sand ? SDL_Color{206, 139, 80, 0} : SDL_Color{117, 171, 149, 0};
+            tint.a = static_cast<Uint8>((sand ? (foreground ? 29 + gust * 29 : 64 + gust * 52) : 40) * (0.55f + seed * 0.45f));
+            batch.Soft({x, y}, 120 + 190 * seed, (sand ? 49.0f : 24.0f) + 59 * Noise(i + 560), tint);
         }
     }
-    if ((chapter == 5 || chapter == 7 || chapter == 9) && std::fmod(time, 5.1f) < 0.19f) {
-        const float x = 730.0f + 120.0f * std::sin(std::floor(time / 5.1f));
-        SDL_SetRenderDrawColor(raw, 219, 224, 255, 255);
-        SDL_RenderLine(raw, x, 0, x - 51.0f, 125);
-        SDL_RenderLine(raw, x - 51.0f, 125, x + 18.0f, 129);
-        SDL_RenderLine(raw, x + 18.0f, 129, x - 37.0f, 253);
+
+    for (int i = 0; i < count; ++i) {
+        const unsigned seed = static_cast<unsigned>(i + (foreground ? 800 : 0));
+        const float near = Noise(seed * 11 + 29);
+        const float depth = foreground ? 1.05f + near * 0.66f : 0.32f + near * 0.67f;
+        const float x0 = Noise(seed * 7 + 3) * 1450;
+        const float y0 = Noise(seed * 17 + 1) * 820;
+        const float flutter = std::sin(time * (1.3f + near * 2.8f) + seed) * (5 + near * 16);
+        const float fall = rain ? 560.0f : snow ? 41.0f : leaves ? 49.0f : -36.0f;
+        const float strength = rain ? -2.0f : sand ? 2.2f : snow ? 0.71f : 0.62f;
+        const float x = Wrap(x0 + drift * depth * strength + flutter, 1450) - 85;
+        const float y = sand ? 383 + Wrap(y0 + time * 12, 350) + flutter * 2
+            : Wrap(y0 + time * fall * depth, 820) - 50;
+
+        if (rain) {
+            const float streak = 18 + 29 * depth;
+            const SDL_Color tint{153, 208, 237, static_cast<Uint8>((foreground ? 101 : 126) * depth)};
+            batch.Streak({x, y}, {x + streak * (0.20f + gust * 0.49f), y - streak},
+                         0.45f + 0.54f * depth, tint);
+        } else if (snow) {
+            const float size = 0.9f + 2.9f * depth;
+            batch.Soft({x, y}, size, size * (0.72f + near * 0.33f),
+                       {223, 241, 255, static_cast<Uint8>(94 + 61 * depth)});
+        } else if (sand) {
+            batch.Streak({x, y}, {x - (12 + 27 * gust) * depth, y + flutter * 0.18f},
+                         0.8f + depth, {239, 178, 111, static_cast<Uint8>(64 + gust * 60)});
+        } else if (leaves) {
+            const float spin = std::sin(time * 5.7f + seed);
+            batch.Streak({x + spin * 5, y}, {x - spin * 5, y - 3 * depth}, 2.1f * depth,
+                         {216, static_cast<Uint8>(91 + 71 * near), 54, 158});
+        } else {
+            const auto tint = Mix(palette.accent, {255, 130, 61, 255}, near);
+            batch.Soft({x, y}, 2.9f * depth, 3.8f * depth, {tint.r, tint.g, tint.b, 147});
+        }
+    }
+
+    if (!foreground && (chapter == 5 || chapter == 7 || chapter == 9)) {
+        const float cycle = std::fmod(time, 5.8f);
+        if (cycle < 0.14f) {
+            const float x = 750 + 195 * std::sin(std::floor(time / 5.8f));
+            const SDL_Color flash{213, 229, 255, static_cast<Uint8>(163 * (1 - cycle / 0.14f))};
+            batch.Streak({x - 49, 114}, {x, -20}, 2.3f, flash);
+            batch.Streak({x - 18, 129}, {x - 49, 114}, 2.0f, flash);
+            batch.Streak({x - 78, 282}, {x - 18, 129}, 1.7f, flash);
+            batch.Streak({x + 21, 214}, {x - 18, 129}, 1.1f, flash);
+        }
+    }
+}
+
+void DrawGroundWeather(Renderer& renderer, const Camera& camera, const TileMap& map,
+                       int chapter, float time, float viewWidth) {
+    if (!Rain(chapter)) return;
+    WeatherBatch batch(renderer);
+    constexpr int tile = TileMap::TileSize;
+    const int first = std::max(0, static_cast<int>(camera.x / tile));
+    const int last = std::min(static_cast<int>(map.PixelWidth() / tile) - 1,
+                              static_cast<int>((camera.x + viewWidth) / tile));
+    for (int col = first; col <= last; ++col) {
+        for (int row = std::max(0, static_cast<int>(camera.y / tile)); row < map.PixelHeight() / tile; ++row) {
+            const auto surface = map.GetTile(col, row);
+            if (!map.IsSolid(col, row) && surface != Tile::RampUp && surface != Tile::RampDown) continue;
+            // The first solid surface shelters the terrain beneath it.
+            for (int i = 0; i < 3; ++i) {
+                const unsigned seed = col * 73u + row * 107u + i * 199u;
+                const float local = 6 + 52 * Noise(seed);
+                const float ground = row * tile + (surface == Tile::RampUp ? tile - local : surface == Tile::RampDown ? local : 0);
+                const float phase = std::fmod(time * (1.7f + Noise(seed + 1)) + Noise(seed + 2), 1.0f);
+                const float x = col * tile + local - camera.x;
+                const float y = ground - camera.y;
+                const float spread = 2 + phase * 12;
+                const float rise = std::sin(phase * std::numbers::pi_v<float>) * 8;
+                const SDL_Color tint{171, 225, 247, static_cast<Uint8>(190 * (1 - phase))};
+                batch.Streak({x - spread, y - rise}, {x, y}, 0.75f, tint);
+                batch.Streak({x + spread, y - rise * 0.65f}, {x, y}, 0.75f, tint);
+                batch.Soft({x, y + 0.3f}, spread + 4, 1.8f, tint);
+            }
+            break;
+        }
     }
 }
 

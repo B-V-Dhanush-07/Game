@@ -461,12 +461,18 @@ void Campaign::DrawRoute(Renderer& renderer, const Camera& camera, Player& playe
     int col, row;
     player.GetCheckPointTile(col, row);
     Map().Render(renderer, camera, static_cast<int>(1280 / WorldZoom), static_cast<int>(720 / WorldZoom),
-                 col, row, landscape, clock, materials);
+                 col, row, landscape, clock, materials, backgrounds.TerrainEdges());
     const float exit = (SideRouteExit + 0.5f) * 64;
     Art::DrawSigil(renderer, camera, {exit, (FloorRow - 1) * 64.0f}, 30, clock, {240, 207, 151, 255});
     if (kind == RouteKind::Underwater && !secretFound)
         Art::DrawSigil(renderer, camera, {(SecretDoor + 0.5f) * 64, (FloorRow - 1) * 64.0f},
                        12, clock, {126, 242, 210, 166});
+    if (kind != RouteKind::Underwater) {
+        DrawGroundWeather(renderer, camera, Map(), landscape, clock, 1280 / WorldZoom);
+        SDL_SetRenderScale(renderer.GetSDLRenderer(), 1, 1);
+        DrawWeather(renderer, landscape, clock, true);
+        SDL_SetRenderScale(renderer.GetSDLRenderer(), WorldZoom, WorldZoom);
+    }
     player.Render(renderer, camera);
     if (kind != RouteKind::Secret) sideBattle.Render(renderer, camera, player, WorldZoom);
     SDL_SetRenderScale(renderer.GetSDLRenderer(), 1, 1);
@@ -531,7 +537,7 @@ void Campaign::Render(Renderer& renderer, const Camera& camera, Player& player, 
         }
     }
     map.Render(renderer, camera, static_cast<int>(1280 / WorldZoom), static_cast<int>(720 / WorldZoom),
-               col, row, chapter, clock, materials);
+               col, row, chapter, clock, materials, backgrounds.TerrainEdges());
     if (!escaping) for (int segment = 0; segment < 3; ++segment) {
         const float x = (segment * SegmentWidth + 2.5f) * 64;
         Art::DrawSigil(renderer, camera, {x + 47, (FloorRow - 2) * 64.0f}, 13, clock, {204, 202, 255, 255});
@@ -560,6 +566,10 @@ void Campaign::Render(Renderer& renderer, const Camera& camera, Player& player, 
             if (cycle > 5.8f) World(renderer, camera, {lightningX - 3, 40, 6, exitY - 40}, {250, 243, 213, 255});
         }
     }
+    DrawGroundWeather(renderer, camera, map, chapter, clock, 1280 / WorldZoom);
+    SDL_SetRenderScale(renderer.GetSDLRenderer(), 1, 1);
+    DrawWeather(renderer, chapter, clock, true);
+    SDL_SetRenderScale(renderer.GetSDLRenderer(), WorldZoom, WorldZoom);
     player.Render(renderer, camera);
     battle.Render(renderer, camera, player, WorldZoom);
     const auto& current = GetChapter(chapter);

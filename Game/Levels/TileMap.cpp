@@ -149,6 +149,32 @@ namespace {
                            indices.data(), indices.size());
     }
 
+    void DrawEdgeArt(Renderer& renderer, const Texture& atlas, float x, float y, int col, int panel,
+                     const GroundProfile& profile) {
+        constexpr int segments = 8;
+        constexpr float size = TileMap::TileSize;
+        constexpr float imageHeight = 80;
+        constexpr float stride = 84;
+        constexpr SDL_FColor tint{1, 1, 1, 1};
+        std::array<SDL_Vertex, (segments + 1) * 2> vertices;
+        std::array<int, segments * 6> indices;
+        for (int i = 0; i <= segments; ++i) {
+            const float offset = size * i / segments;
+            const float u = (2.5f + 255 * MaterialCoord(col + offset / size, 4.0f)) / atlas.GetWidth();
+            const float top = (panel * stride + 2.5f) / atlas.GetHeight();
+            const float bottom = (panel * stride + imageHeight + 1.5f) / atlas.GetHeight();
+            const float surface = y + profile.Surface(offset);
+            vertices[2 * i] = {{x + offset, surface - 13}, tint, {u, top}};
+            vertices[2 * i + 1] = {{x + offset, surface + 31}, tint, {u, bottom}};
+            if (i == segments) break;
+            const int k = i * 2;
+            const int triangles[]{k, k + 2, k + 1, k + 2, k + 3, k + 1};
+            std::copy(std::begin(triangles), std::end(triangles), indices.begin() + i * 6);
+        }
+        SDL_RenderGeometry(renderer.GetSDLRenderer(), atlas.Get(), vertices.data(), vertices.size(),
+                           indices.data(), indices.size());
+    }
+
     Uint32 TerrainSeed(int x, int y) {
         return static_cast<Uint32>(x * 71 + y * 173) * 2654435761u;
     }
@@ -350,7 +376,7 @@ bool TileMap::Touches(const SDL_FRect& box,Tile type,int *outCol,int * outRow) c
 }
 
 void TileMap::Render(Renderer& renderer,const Camera& camera,int viewW,int viewH,int activeCpCol,int activeCpRow, int chapter, float time,
-                     const Texture* materials) const{
+                     const Texture* materials, const Texture* edges) const{
     const float camX = std::round(camera.x);
     const float camY = std::round(camera.y);
 
@@ -377,7 +403,10 @@ void TileMap::Render(Renderer& renderer,const Camera& camera,int viewW,int viewH
                     if (textured) {
                         const auto profile = SurfaceProfile(*this, col, row, tile);
                         DrawMaterial(renderer, *materials, x, y, col, row, chapter, exposed, exposed ? &profile : nullptr);
-                        if (exposed) DrawNaturalEdge(renderer, x, y, col, row, chapter, terrain[chapter], time, profile);
+                        if (exposed) {
+                            if (edges && edges->Get()) DrawEdgeArt(renderer, *edges, x, y, col, chapter, profile);
+                            DrawNaturalEdge(renderer, x, y, col, row, chapter, terrain[chapter], time, profile);
+                        }
                     } else {
                         DrawSolid(renderer, x, y, col, row, exposed, terrain[chapter], chapter);
                     }
@@ -387,6 +416,7 @@ void TileMap::Render(Renderer& renderer,const Camera& camera,int viewW,int viewH
                     if (textured) {
                         const auto profile = SurfaceProfile(*this, col, row, tile);
                         DrawMaterial(renderer, *materials, x, y, col, row, chapter, true, &profile);
+                        if (edges && edges->Get()) DrawEdgeArt(renderer, *edges, x, y, col, chapter, profile);
                         DrawNaturalEdge(renderer, x, y, col, row, chapter, terrain[chapter], time, profile);
                         break;
                     }
@@ -404,7 +434,10 @@ void TileMap::Render(Renderer& renderer,const Camera& camera,int viewW,int viewH
                     const auto& palette = terrain[chapter];
                     if (textured) DrawMaterial(renderer, *materials, x, y, col, row, chapter, true);
                     else Rect(renderer, {x, y, TileSize, TileSize}, palette.body);
-                    Rect(renderer, {x, y, TileSize, 4}, palette.cap);
+                    if (edges && edges->Get())
+                        DrawEdgeArt(renderer, *edges, x, y, col, 10, {Tile::Deck, 0.0f, 0.0f});
+                    else
+                        Rect(renderer, {x, y, TileSize, 4}, palette.cap);
                     auto beam = palette.seam;
                     if (textured) beam.a = 165;
                     Rect(renderer, {x, y + 18, TileSize, 4}, beam);
