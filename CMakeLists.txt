@@ -50,3 +50,8 @@ target_link_libraries(ShadowWorld PRIVATE
     SDL3::SDL3
     SDL3_image::SDL3_image
 )
+install(TARGETS ShadowWorld RUNTIME DESTINATION .)
+install(DIRECTORY Assets DESTINATION .)
+if(UNIX AND NOT APPLE)
+    set_target_properties(ShadowWorld PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
+endif()

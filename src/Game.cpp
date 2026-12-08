@@ -85,10 +85,12 @@ bool Game::initialize(bool combatTrial, bool newGame) {
 }
 
 void Game::run() {
-    const float fixedDt = 1.0f/60.0f;
+    constexpr float fixedDt = 1.0f / 60.0f;
+    constexpr Uint64 frameBudget = 1'000'000'000 / 60;
     float accumulator = 0.0f;
 
     while (running) {
+        const Uint64 frameStart = SDL_GetTicksNS();
         time.Update();
         processEvents();
         if (!running) break;
@@ -101,6 +103,8 @@ void Game::run() {
             accumulator -= fixedDt;
         }
         render();
+        const Uint64 frameTime = SDL_GetTicksNS() - frameStart;
+        if (frameTime < frameBudget) SDL_DelayNS(frameBudget - frameTime);
     }
 }
 

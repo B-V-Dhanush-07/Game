@@ -53,5 +53,8 @@ func _run() -> void:
 	hero.position = course.EXIT.get_center()
 	await _ticks(2)
 	_check(course.complete, "Exit must record course completion")
+	await _ticks(25)
+	sandbox.queue_free()
+	await _ticks(4)
 	print("Course checks finished with %d failures" % failures)
 	quit(1 if failures else 0)

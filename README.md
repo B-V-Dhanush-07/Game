@@ -82,7 +82,7 @@ godot --headless --path movement_sandbox --script res://tests/movement.gd
 
 Use **A / D** to move, **Space** to jump, **Shift / X** to dash, **R** to reset, and **Esc** to pause. On a controller, use the left stick or D-pad, the south button to jump, the east button to dash, and Start to pause. The landscape touch HUD supports holding direction and jumping or dashing with another finger. Hold toward a wall while falling to slide, then jump to push away.
 
-To test Android, install matching Godot export templates and configure the Android SDK and JDK in the editor. In **Project → Export**, add an Android preset, choose a package ID, and export a debug APK. Install it on a test device using `adb install path/to/debug.apk`. Run the course in landscape and check multitouch, pause, app switching, frame timing, and device safe areas. An Android APK and on-device measurements are pending.
+The project targets laptops. The Godot sandbox runs in landscape and supports keyboard and gamepad. Touch input remains available as an optional input method. The sandbox and the SDL campaign use separate saves.
 
 See the [development plan](docs/Phase_1_Plan.md) for the phase gates.
 
@@ -93,3 +93,14 @@ Press **V** to toggle the Phase 3 trap course. Cross the gap, use the checkpoint
 The Phase 4 forest slice adds layered scenery, wind drift, synthesized movement and course cues, and touch buttons for mode selection, combat, and retry. Run `godot --headless --path movement_sandbox --script res://tests/slice.gd` to replay the full route using synthetic touch input without repositioning the player.
 
 Complete the forest course once to earn 3 gold. Press **P** to buy and equip the Wind charm for 2 gold, then press **P** again to unequip or re-equip it. The charm shortens dash cooldown and enables **L** for Gust in the duel. Gold, the one-time reward, and equipment persist locally. Run `godot --headless --path movement_sandbox --script res://tests/progress.gd` to verify save and recovery behavior.
+
+## Install the laptop campaign
+
+After building the SDL campaign, install it into a folder with its original art and audio:
+
+```sh
+cmake --install build --prefix "$PWD/dist/ShadowWorld"
+./dist/ShadowWorld/ShadowWorld
+```
+
+On Windows, run `ShadowWorld.exe` from the install folder. Provide the SDL3 and SDL3_image runtime libraries for your platform. On Linux, the executable also searches for them in its adjacent `lib/` directory. User preferences and story progress are stored in the system user data directory.
