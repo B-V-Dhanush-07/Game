@@ -199,7 +199,7 @@ void CombatTrial::Render(Renderer& renderer, const Camera& camera, const Player&
                         elementColors[static_cast<unsigned>(contact.element)],
                         static_cast<unsigned>(std::max(0.0f, contact.at.x)), true, effectSprites);
     for (const auto& shot : projectiles) {
-        Art::DrawProjectile(renderer, camera, shot.box, shot.velocity, visualTime, shot.element, shot.fromPlayer, effectSprites);
+        Art::DrawProjectile(renderer, camera, shot.box, shot.velocity, visualTime, shot.element, shot.fromPlayer, effectSprites, Art::WeaponEffect::Arrow);
     }
 
     for (std::size_t i = 0; i < std::size(elements); ++i) {

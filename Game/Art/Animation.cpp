@@ -450,21 +450,23 @@ void DrawFigure(Renderer& renderer, const Camera& camera, const SDL_FRect& box, 
 }
 
 void DrawProjectile(Renderer& renderer, const Camera& camera, const SDL_FRect& box,
-                    float direction, float time, std::optional<Element> element, bool friendly, const EffectSprites* sprites) {
+                    float direction, float time, std::optional<Element> element, bool friendly, const EffectSprites* sprites, WeaponEffect weapon, float verticalSpeed) {
     constexpr SDL_Color colors[] = {{255,103,42,255}, {78,167,255,255}, {146,246,197,255},
                                     {255,221,94,255}, {204,144,75,255}};
     const auto tint = element ? colors[static_cast<unsigned>(*element)] : SDL_Color{189,115,255,255};
     const Point center{box.x + box.w * 0.5f, box.y + box.h * 0.5f};
     if (sprites && element) {
-        const auto& art = sprites->Projectile(*element);
+        const auto& art = friendly ? sprites->Projectile(*element) : sprites->Enemy(weapon, *element);
         if (art.Get()) {
             const float sign = direction < 0.0f ? -1.0f : 1.0f;
-            const float width = friendly ? 119.0f : 96.0f;
-            // Anchor the bolt head on the collision box and let the trail stream behind it.
-            const auto tail = center + Point{-sign * width * 0.41f, 0};
-            const float pulse = 1.0f + 0.05f * std::sin(time * 39.0f);
+            const bool arrow = !friendly && weapon == WeaponEffect::Arrow;
+            const float width = friendly ? 119.0f : arrow ? 93.0f : 57.0f;
+            const float anchor = friendly ? 0.41f : arrow ? 0.38f : 0.08f;
+            const float angle = std::atan2(verticalSpeed, std::abs(direction));
+            const auto tail = center - Point{sign * std::cos(angle), std::sin(angle)} * (width * anchor);
+            const float pulse = arrow ? 1.0f : 1.0f + 0.05f * std::sin(time * 39.0f);
             Sprite(renderer, camera, art, tail, width * pulse, 0.97f, direction >= 0.0f,
-                   std::sin(time * 23.0f) * 3.2);
+                   sign * angle * 180.0f / pi + (arrow ? 0.0f : std::sin(time * 23.0f) * 3.2f));
             return;
         }
     }
@@ -544,6 +546,33 @@ void DrawSlash(Renderer& renderer, const Camera& camera, Point origin, float rad
     c.Arc({}, radius, end - 1.0f, end, 9, Fade(color, 0.36f * (1 - progress)));
     c.Arc({}, radius - 5, end - 0.83f, end, 3, Fade(color, 1 - progress));
     c.Arc({}, radius - 8, end - 0.65f, end, 1.5f, Fade(silver, 1 - progress));
+}
+
+void DrawEnemyStrike(Renderer& renderer, const Camera& camera, Point origin, float radius,
+                     bool right, float progress, std::optional<Element> element, SDL_Color tint,
+                     const EffectSprites* sprites) {
+    if (sprites && element && sprites->Enemy(WeaponEffect::Slash, *element).Get()) {
+        const float angle = std::lerp(-0.72f, 0.57f, progress);
+        const float sign = right ? 1.0f : -1.0f;
+        const Point edge = origin + Point{sign * radius * 0.69f * std::cos(angle),
+                                          radius * 0.69f * std::sin(angle)};
+        Sprite(renderer, camera, sprites->Enemy(WeaponEffect::Slash, *element), edge,
+               radius * (1.15f + 0.35f * progress), (1.0f - progress) * 0.89f, right,
+               sign * angle * 180.0f / pi);
+        return;
+    }
+    DrawSlash(renderer, camera, origin, radius, right, progress, tint);
+}
+
+void DrawEnemyBlast(Renderer& renderer, const Camera& camera, Point origin, float age,
+                    bool right, std::optional<Element> element, SDL_Color tint, const EffectSprites* sprites) {
+    if (sprites && element && sprites->Enemy(WeaponEffect::Blast, *element).Get()) {
+        const float expansion = 1.0f - std::exp(-age * 8.5f);
+        Sprite(renderer, camera, sprites->Enemy(WeaponEffect::Blast, *element), origin + Point{0, -12 * expansion},
+               64 + expansion * 141, std::max(0.0f, 1.0f - age * 1.54f), right);
+    }
+    DrawImpact(renderer, camera, origin, element ? StyleFor(element) : ImpactStyle::Fire, age,
+               tint, static_cast<unsigned>(std::max(0.0f, origin.x)), right);
 }
 
 void DrawBurst(Renderer& renderer, const Camera& camera, Point origin, float progress,

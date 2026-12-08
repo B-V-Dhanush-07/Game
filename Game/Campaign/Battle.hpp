@@ -41,6 +41,7 @@ private:
         float strikeX = 0.0f;
         int seals = 0;
         float actionTime = 0.0f;
+        Art::WeaponEffect actionArt = Art::WeaponEffect::Orb;
         float hurtTime = 0.0f;
         float defeatTime = 0.0f;
         bool moving = false;
@@ -62,6 +63,7 @@ private:
         int damage;
         bool friendly;
         bool alive = true;
+        Art::WeaponEffect weapon = Art::WeaponEffect::Orb;
     };
 
     void UpdateEnemy(Enemy& enemy, float dt, Player& player, const TileMap& map);
@@ -75,13 +77,15 @@ private:
     void ArcFrom(Enemy& source, const TileMap& map);
     void Flash(Outcome outcome, SDL_FPoint at);
     void PlayClash(std::optional<Element> enemy, Element player, Outcome outcome);
-    void AddImpact(SDL_FPoint at, Art::ImpactStyle style, SDL_Color color, bool right = true);
+    void AddImpact(SDL_FPoint at, Art::ImpactStyle style, SDL_Color color, bool right = true,
+                   std::optional<Element> bombElement = std::nullopt);
     struct Impact {
         SDL_FPoint at;
         SDL_Color color;
         Art::ImpactStyle style;
         bool right;
         float age = 0.0f;
+        std::optional<Element> bombElement;
     };
 
     std::vector<Enemy> enemies;

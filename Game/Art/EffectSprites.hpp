@@ -2,7 +2,7 @@
 
 #include <array>
 #include "Engine/Renderer/Texture.hpp"
-#include "Game/Elements.hpp"
+#include "Game/Art/Animation.hpp"
 
 class Renderer;
 
@@ -13,9 +13,11 @@ public:
     void Shutdown();
     const Texture& Projectile(Element element) const;
     const Texture& Impact(Element element) const;
+    const Texture& Enemy(WeaponEffect weapon, Element element) const;
 
 private:
     std::array<Texture, 5> projectiles;
     std::array<Texture, 5> impacts;
+    std::array<std::array<Texture, 5>, 4> enemyAttacks;
 };
 }

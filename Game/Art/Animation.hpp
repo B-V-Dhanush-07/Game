@@ -10,6 +10,7 @@ class Renderer;
 
 namespace Art {
 class EffectSprites;
+enum class WeaponEffect { Arrow, Orb, Slash, Blast };
 enum class Figure { Hero, Blade, Archer, Caster, Bomber, Shield, Warden, BellPriest, Vayun };
 enum class Motion { Idle, Run, Rise, Fall, Land, Throw, Strike, Windup, Hurt, Defeated, Severed };
 struct Pose {
@@ -25,9 +26,14 @@ void DrawThrowEnergy(Renderer&, const Camera&, const SDL_FRect&, const Pose&, El
 
 void DrawFigure(Renderer&, const Camera&, const SDL_FRect&, Figure, const Pose&, SDL_Color accent, std::optional<Element> uniform = std::nullopt);
 void DrawProjectile(Renderer&, const Camera&, const SDL_FRect&, float direction, float time,
-                    std::optional<Element>, bool friendly, const EffectSprites* sprites = nullptr);
+                    std::optional<Element>, bool friendly, const EffectSprites* sprites = nullptr,
+                    WeaponEffect weapon = WeaponEffect::Orb, float verticalSpeed = 0.0f);
 void DrawSlash(Renderer&, const Camera&, SDL_FPoint origin, float radius, bool right,
                float progress, SDL_Color);
+void DrawEnemyStrike(Renderer&, const Camera&, SDL_FPoint origin, float radius, bool right,
+                     float progress, std::optional<Element>, SDL_Color, const EffectSprites*);
+void DrawEnemyBlast(Renderer&, const Camera&, SDL_FPoint origin, float age, bool right,
+                    std::optional<Element>, SDL_Color, const EffectSprites*);
 void DrawBurst(Renderer&, const Camera&, SDL_FPoint origin, float progress, SDL_Color accent, unsigned seed);
 enum class ImpactStyle { Fire, Water, Wind, Electric, Mud, Steam, Blood, Clash };
 constexpr ImpactStyle StyleFor(std::optional<Element> element) {

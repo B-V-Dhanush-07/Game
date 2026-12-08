@@ -185,6 +185,7 @@ void Battle::Attack(Enemy& enemy, Player& player, const TileMap& map) {
     const auto& target = player.GetRect();
     const float dir = MidX(target) < MidX(enemy.box) ? -1.0f : 1.0f;
     enemy.actionTime = 0.28f;
+    enemy.actionArt = enemy.kind == Archer ? Art::WeaponEffect::Arrow : Art::WeaponEffect::Orb;
     enemy.cooldown = IsBoss(enemy.kind) ? 0.7f : 1.45f;
     const int pattern = enemy.attack++ % 3;
     const bool sword = enemy.kind == Blade || enemy.kind == Shield || enemy.kind == Bomber ||
@@ -195,17 +196,20 @@ void Battle::Attack(Enemy& enemy, Player& player, const TileMap& map) {
         return;
     }
     if (sword) {
+        enemy.actionArt = Art::WeaponEffect::Slash;
         if (Distance(enemy.box, target) < 109.0f) {
             HitPlayer(player, enemy.kind == Bomber ? 75 : 25, {MidX(enemy.box), MidY(enemy.box)}, enemy.element, map);
         }
         if (enemy.kind == Bomber) {
             enemy.hp = 0;
-            AddImpact({MidX(enemy.box), MidY(enemy.box)}, Art::ImpactStyle::Fire, Color(enemy.element));
+            AddImpact({MidX(enemy.box), MidY(enemy.box)}, enemy.element ? Art::StyleFor(enemy.element)
+                      : Art::ImpactStyle::Fire, Color(enemy.element), enemy.right, enemy.element);
         }
         return;
     }
 
     if (enemy.kind == Warden && pattern == 1) {
+        enemy.actionArt = Art::WeaponEffect::Slash;
         const SDL_FRect sweep{dir < 0.0f ? MidX(enemy.box) - 160.0f : MidX(enemy.box),
                              587.0f, 160.0f, 53.0f};
         if (SDL_HasRectIntersectionFloat(&sweep, &target)) HitPlayer(player, 25, {MidX(enemy.box), MidY(enemy.box)}, enemy.element, map);
@@ -223,7 +227,7 @@ void Battle::Attack(Enemy& enemy, Player& player, const TileMap& map) {
     const float vy = enemy.kind == Caster
         ? std::clamp((MidY(target) - y) * 1.3f, -250.0f, 250.0f) : 0.0f;
     shots.push_back({{x - 11.0f, y - 11.0f, 22.0f, 22.0f}, dir * speed, vy,
-                     enemy.element, IsBoss(enemy.kind) ? 35 : 50, false});
+                     enemy.element, IsBoss(enemy.kind) ? 35 : 50, false, true, enemy.actionArt});
     if (enemy.kind == TowerBoss && enemy.phase >= 5 && pattern == 2) {
         shots.push_back({{x - 11.0f, y - 54.0f, 22.0f, 22.0f}, dir * speed, -80.0f,
                          enemy.element, 35, false});
@@ -550,10 +554,11 @@ void Battle::ArcFrom(Enemy& source, const TileMap& map) {
     AddImpact(end, Art::ImpactStyle::Electric, Color(Element::Electric));
 }
 
-void Battle::AddImpact(SDL_FPoint at, Art::ImpactStyle style, SDL_Color color, bool right) {
+void Battle::AddImpact(SDL_FPoint at, Art::ImpactStyle style, SDL_Color color, bool right,
+                       std::optional<Element> bombElement) {
     constexpr std::size_t maxEffects = 96;
     if (impacts.size() >= maxEffects) impacts.erase(impacts.begin());
-    impacts.push_back({at, color, style, right});
+    impacts.push_back({at, color, style, right, 0.0f, bombElement});
 }
 
 void Battle::Flash(Outcome outcome, SDL_FPoint at) {
@@ -609,7 +614,7 @@ void Battle::Render(Renderer& renderer, const Camera& camera, const Player& play
             pose.motion = Art::Motion::Windup;
             pose.progress = 1.0f - enemy.windup / (boss ? 0.8f : 0.46f);
         } else if (enemy.actionTime > 0.0f) {
-            pose.motion = enemy.kind == Archer || enemy.kind == Caster ? Art::Motion::Throw : Art::Motion::Strike;
+            pose.motion = enemy.actionArt == Art::WeaponEffect::Slash ? Art::Motion::Strike : Art::Motion::Throw;
             pose.progress = 1.0f - enemy.actionTime / 0.28f;
         } else if (enemy.hurtTime > 0.0f || enemy.opening > 0.0f) {
             pose.motion = Art::Motion::Hurt;
@@ -626,8 +631,8 @@ void Battle::Render(Renderer& renderer, const Camera& camera, const Player& play
             Art::DrawResidue(renderer, camera, {MidX(box), box.y + box.h - 3.0f}, Element::Mud,
                              visualTime, std::min(1.0f, enemy.mudTime * 3.0f), 0.56f);
         if (pose.motion == Art::Motion::Strike)
-            Art::DrawSlash(renderer, camera, {MidX(box), MidY(box)}, boss ? 83.0f : 47.0f,
-                           pose.right, pose.progress, color);
+            Art::DrawEnemyStrike(renderer, camera, {MidX(box), MidY(box)}, boss ? 83.0f : 63.0f,
+                                 pose.right, pose.progress, enemy.element, color, effectSprites);
         if (enemy.hp <= 0) continue;
         if (enemy.windup > 0.0f) {
             if (boss)
@@ -650,10 +655,16 @@ void Battle::Render(Renderer& renderer, const Camera& camera, const Player& play
     for (const auto& arc : arcs)
         Art::DrawChain(renderer, camera, arc.from, arc.to, visualTime, arc.remaining / 0.28f);
     for (const auto& shot : shots)
-        Art::DrawProjectile(renderer, camera, shot.box, shot.vx, visualTime, shot.element, shot.friendly, effectSprites);
-    for (const auto& impact : impacts)
-        Art::DrawImpact(renderer, camera, impact.at, impact.style, impact.age, impact.color,
-                        static_cast<unsigned>(std::max(0.0f, impact.at.x)), impact.right, effectSprites);
+        Art::DrawProjectile(renderer, camera, shot.box, shot.vx, visualTime, shot.element, shot.friendly, effectSprites,
+                            shot.weapon, shot.vy);
+    for (const auto& impact : impacts) {
+        if (impact.bombElement)
+            Art::DrawEnemyBlast(renderer, camera, impact.at, impact.age, impact.right, impact.bombElement,
+                                impact.color, effectSprites);
+        else
+            Art::DrawImpact(renderer, camera, impact.at, impact.style, impact.age, impact.color,
+                            static_cast<unsigned>(std::max(0.0f, impact.at.x)), impact.right, effectSprites);
+    }
     if (swing > 0.0f) {
         const auto& box = player.GetRect();
         Art::DrawSlash(renderer, camera, {MidX(box), MidY(box)}, 77.0f, player.IsFacingRight(),
