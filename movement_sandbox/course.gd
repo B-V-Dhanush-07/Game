@@ -27,7 +27,7 @@ func tick(delta: float, hero: CharacterBody2D) -> void:
 		return
 	elapsed += delta
 	lift.position.y = 522 - 113 * (0.5 - 0.5 * cos(elapsed * 1.6))
-	if hero.global_position.distance_to(CHECKPOINT) < 19:
+	if absf(hero.global_position.x - CHECKPOINT.x) < 40 and absf(hero.global_position.y - CHECKPOINT.y) < 24:
 		checkpoint = true
 	if hero.global_position.distance_to(TOKEN) < 22:
 		token = true

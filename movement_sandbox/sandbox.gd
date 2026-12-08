@@ -1,5 +1,6 @@
 extends Node2D
 
+const FOREST = preload("res://forest.gd")
 const COURSE = preload("res://course.gd")
 const DUEL = preload("res://duel.gd")
 const RUNNER = preload("res://runner.tscn")
@@ -9,11 +10,12 @@ const TERRAIN := [
 	Rect2(590, 424, 36, 131), Rect2(720, 365, 36, 190),
 	Rect2(872, 432, 185, 23), Rect2(1080, 220, 40, 335),
 ]
-const BUTTONS := [&"left", &"right", &"dash", &"jump", &"pause"]
-const LABELS := ["LEFT", "RIGHT", "DASH", "JUMP", "PAUSE"]
+const BUTTONS := [&"left", &"right", &"dash", &"jump", &"pause", &"course", &"combat", &"throw", &"blade", &"element", &"reset"]
+const LABELS := ["LEFT", "RIGHT", "DASH", "JUMP", "PAUSE", "COURSE", "DUEL", "THROW", "BLADE", "ELEMENT", "RESET"]
 
 var duel
 var course
+var forest = FOREST.new()
 var runner = RUNNER.instantiate()
 var fingers: Dictionary[int, StringName] = {}
 var saw_touch := false
@@ -22,6 +24,7 @@ var dash_edge := false
 var ignore_keyboard := false
 
 func _ready() -> void:
+	add_child(forest)
 	_bind(&"left", KEY_A, 0, JOY_BUTTON_DPAD_LEFT)
 	_bind(&"right", KEY_D, 0, JOY_BUTTON_DPAD_RIGHT)
 	_bind(&"jump", KEY_SPACE, 0, JOY_BUTTON_A)
@@ -73,12 +76,14 @@ func _button(index: int) -> Rect2:
 	var size := get_viewport_rect().size
 	var positions := [Vector2(28, size.y - 88), Vector2(120, size.y - 88),
 		Vector2(size.x - 204, size.y - 88), Vector2(size.x - 112, size.y - 88),
-		Vector2(size.x - 112, 20)]
+		Vector2(size.x - 112, 20), Vector2(size.x - 204, 20), Vector2(size.x - 296, 20),
+		Vector2(size.x - 204, size.y - 158), Vector2(size.x - 112, size.y - 158),
+		Vector2(size.x - 296, size.y - 158), Vector2(size.x - 388, 20)]
 	return Rect2(positions[index], Vector2(84, 60))
 
 func _touch_at(at: Vector2) -> StringName:
 	for i in BUTTONS.size():
-		if _button(i).has_point(at):
+		if (i < 7 or i == 10 or duel != null) and _button(i).has_point(at):
 			return BUTTONS[i]
 	return &""
 
@@ -92,6 +97,13 @@ func _input(event: InputEvent) -> void:
 			if action == &"pause":
 				_toggle_pause()
 			elif not get_tree().paused:
+				match action:
+					&"course": call_deferred("_toggle_course")
+					&"combat": call_deferred("_toggle_duel")
+					&"throw": duel.act(&"throw")
+					&"blade": duel.act(&"dash_slash" if runner.dash_left > 0 else &"blade")
+					&"element": duel.element = (duel.element + 1) % 5
+					&"reset": call_deferred("_restart_mode")
 				fingers[event.index] = action
 				jump_edge = jump_edge or action == &"jump"
 				dash_edge = dash_edge or action == &"dash"
@@ -179,23 +191,20 @@ func _reset_runner() -> void:
 func _physics_process(delta: float) -> void:
 	if get_tree().paused:
 		return
+	forest.tick(delta, runner.position.x)
 	if Input.is_action_just_pressed(&"reset"):
-		if course != null:
-			course.checkpoint = false
-			course.complete = false
-			course.token = false
-			course.retry(runner)
-			course.retries = 0
-			_release_controls()
-		else:
-			_reset_runner()
+		_restart_mode()
 	elif runner.position.y > 780 and course == null:
 		_reset_runner()
 	if course != null:
 		var retries: int = course.retries
+		var completed: bool = course.complete
 		course.tick(delta, runner)
 		if course.retries != retries:
+			forest.retry_sound.play()
 			_release_controls()
+		if course.complete and not completed:
+			forest.clear_sound.play()
 	if duel != null:
 		duel.tick(delta)
 		if duel.hp <= 0:
@@ -205,10 +214,23 @@ func _physics_process(delta: float) -> void:
 	var left := &"left" in fingers.values() or (not ignore_keyboard and Input.is_action_pressed(&"left"))
 	var right := &"right" in fingers.values() or (not ignore_keyboard and Input.is_action_pressed(&"right"))
 	var held := &"jump" in fingers.values() or (not ignore_keyboard and Input.is_action_pressed(&"jump"))
+	if jump_edge:
+		forest.jump_sound.play()
 	runner.set_controls(float(right) - float(left), held, jump_edge, dash_edge)
 	jump_edge = false
 	dash_edge = false
 	queue_redraw()
+
+func _restart_mode() -> void:
+	if course == null:
+		_reset_runner()
+		return
+	course.checkpoint = false
+	course.complete = false
+	course.token = false
+	course.retry(runner)
+	course.retries = 0
+	_release_controls()
 
 func _draw() -> void:
 	for box in TERRAIN:
@@ -221,6 +243,8 @@ func _draw() -> void:
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#a7bbc7"))
 	if saw_touch or OS.has_feature("mobile"):
 		for i in BUTTONS.size():
+			if i >= 7 and i != 10 and duel == null:
+				continue
 			var box := _button(i)
 			var active: bool = BUTTONS[i] in fingers.values()
 			draw_rect(box, Color("#729c9c") if active else Color(0.21, 0.32, 0.39, 0.84))
