@@ -57,6 +57,8 @@ void Battle::Load(std::span<const EnemySpawn> spawns, bool fortress, const Chapt
     shots.clear();
     impacts.clear();
     spills.clear();
+    crates.clear();
+    coins = 0;
     arcs.clear();
     visualTime = 0.0f;
     soundCooldown = 0.0f;
@@ -74,6 +76,26 @@ void Battle::Load(std::span<const EnemySpawn> spawns, bool fortress, const Chapt
         if (spawn.kind == Duelist) enemy.hp = 3;
         enemies.push_back(enemy);
     }
+}
+
+void Battle::ScatterCrates(const std::vector<LevelPoint>& sites) {
+    auto shuffled = sites;
+    for (int i = static_cast<int>(shuffled.size()); i > 1; --i)
+        std::swap(shuffled[i-1], shuffled[SDL_rand(i)]);
+    for (size_t i = 0; i < (shuffled.size()+1)/2; ++i) {
+        auto [col,row] = shuffled[i];
+        crates.push_back({{col*64.0f+3,row*64.0f-62,58,62}, 1+SDL_rand(5)});
+    }
+}
+
+bool Battle::BreakCrate(const SDL_FRect& attack) {
+    for (auto& crate : crates) {
+        if (crate.brokenAt >= 0 || !SDL_HasRectIntersectionFloat(&attack,&crate.box)) continue;
+        crate.brokenAt = visualTime;
+        coins += crate.reward;
+        return true;
+    }
+    return false;
 }
 
 bool Battle::BossStanding() const {
@@ -179,7 +201,7 @@ void Battle::UpdateEnemy(Enemy& enemy, float dt, Player& player, const TileMap& 
         next.x = std::clamp(next.x + std::copysign(speed * dt, dx), enemy.home - 270.0f, enemy.home + 270.0f);
         const int foot = static_cast<int>(MidX(next) / TileMap::TileSize);
         const int footRow = static_cast<int>(std::lround((next.y + next.h) / TileMap::TileSize));
-        if (map.IsSolid(foot, footRow) && !map.Touches(next, Tile::Solid)) {
+        if (map.HasSupport(foot, footRow) && !map.Touches(next, Tile::Solid)) {
             enemy.moving = std::abs(next.x - enemy.box.x) > 0.01f;
             enemy.box = next;
         }
@@ -319,6 +341,7 @@ void Battle::StepShots(float dt, Player& player, const TileMap& map, float wind)
             }
             continue;
         }
+        if (BreakCrate(shot.box)) { shot.alive = false; continue; }
         if (!PillarsSolved()) {
             const auto seal = Pillar(pillar);
             if (SDL_HasRectIntersectionFloat(&shot.box, &seal)) {
@@ -346,6 +369,7 @@ void Battle::StepShots(float dt, Player& player, const TileMap& map, float wind)
 
 void Battle::Strike(Player& player, Element element, const TileMap& map) {
     const auto attack = SwingBox(player);
+    if (BreakCrate(attack)) return;
     for (auto& enemy : enemies) {
         if (enemy.hp > 0 && SDL_HasRectIntersectionFloat(&attack, &enemy.box)) {
             HitEnemy(enemy, true, element, player, map);
@@ -512,7 +536,14 @@ void Battle::StepEnemyStatus(Enemy& enemy, float dt, const TileMap& map) {
 
     next = enemy.box;
     next.y += enemy.pushY * dt;
-    if (!map.Touches(next, Tile::Solid)) {
+    if (const auto floor = map.OneWayFloor(next, enemy.box.y + enemy.box.h, next.y + next.h)) {
+        enemy.box.y = *floor - enemy.box.h;
+        enemy.pushY = 0.0f;
+        if (std::abs(enemy.pushX) < 85.0f) {
+            enemy.displaced = false;
+            enemy.home = enemy.box.x;
+        }
+    } else if (!map.Touches(next, Tile::Solid)) {
         enemy.box.y = next.y;
     } else {
         // Move to the last clear point along this step, including on diagonal ground.

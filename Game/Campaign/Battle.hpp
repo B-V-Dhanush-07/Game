@@ -3,7 +3,7 @@
 #include <SDL3/SDL.h>
 #include <vector>
 
-#include "Game/Campaign/Chapter.hpp"
+#include "Game/Campaign/LevelFile.hpp"
 #include "Game/Art/Animation.hpp"
 
 class Camera;
@@ -24,9 +24,17 @@ public:
     void SetAudio(CombatAudio* engine) { audio = engine; }
     bool BossStanding() const;
     bool PillarsSolved() const;
+    struct Crate { SDL_FRect box; int reward; float brokenAt = -1; };
+    void ScatterCrates(const std::vector<LevelPoint>& sites);
+    const std::vector<Crate>& Crates() const { return crates; }
+    int Coins() const { return coins; }
+    float Time() const { return visualTime; }
     void RefillMud() { mudCharges = 3; }
 
 private:
+    bool BreakCrate(const SDL_FRect& attack);
+    std::vector<Crate> crates;
+    int coins = 0;
     struct Enemy {
         SDL_FRect box;
         EnemyKind kind;

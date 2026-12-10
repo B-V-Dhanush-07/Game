@@ -2,7 +2,7 @@
 
 This separate branch applies the movement section of the supplied Ninja Game Design ZIP to the SDL campaign. It uses Shadow World's painted backgrounds, terrain, characters, story, and elemental combat.
 
-- **A / D** moves with acceleration and quick braking.
+- **A / F** moves with acceleration and quick braking.
 - **Space** jumps. Release early for a short jump, or press it again in the air for one double jump.
 - Hold toward a wall while falling to slide. Press **Space** to jump away.
 - **Shift / X** dashes on the ground or in the air. An air dash recharges on landing and all dashes share a short cooldown.

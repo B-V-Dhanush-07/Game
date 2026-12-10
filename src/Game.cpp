@@ -238,9 +238,13 @@ void Game::update(float dt) {
     const float zoom = trialMode ? 1.0f : Campaign::WorldZoom;
     const float width = ViewW / zoom;
     const float height = ViewH / zoom;
-    const float followDt = p.x < camera.x - width * 0.3f || p.x > camera.x + width ? 1.0f : dt;
+    const bool authored = !trialMode && campaign.UsesFileLevel();
+    const bool offscreen = p.x < camera.x - width * 0.3f || p.x > camera.x + width ||
+                           (authored && (p.y + p.h < camera.y || p.y > camera.y + height));
+    const float followDt = offscreen ? 1.0f : dt;
     const float ahead = std::clamp(player.HorizontalSpeed() * 0.12f, -98.0f, 98.0f);
-    camera.Follow(p.x + p.w * 0.5f + ahead, p.y + p.h * 0.5f, width, height,
+    const float lookDown = authored && input.IsKeyDown(SDLK_S) ? 110.0f : 0.0f;
+    camera.Follow(p.x + p.w * 0.5f + ahead, p.y + p.h * 0.5f + lookDown, width, height,
                   map.PixelWidth(), map.PixelHeight(), followDt);
 }
 

@@ -50,7 +50,7 @@ docs/
 
 ## Controls
 
-A / D = move, Space = jump, Esc = quit.
+A / F = move, Space = jump, Esc = quit.
 
 ## Tuning constants (in `Player.hpp`)
 

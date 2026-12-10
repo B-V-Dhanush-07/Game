@@ -31,7 +31,7 @@ func _ready() -> void:
 	profile = PROGRESS.new(profile_path)
 	profile.load_progress()
 	_bind(&"left", KEY_A, 0, JOY_BUTTON_DPAD_LEFT)
-	_bind(&"right", KEY_D, 0, JOY_BUTTON_DPAD_RIGHT)
+	_bind(&"right", KEY_F, 0, JOY_BUTTON_DPAD_RIGHT)
 	_bind(&"jump", KEY_SPACE, 0, JOY_BUTTON_A)
 	_bind(&"dash", KEY_SHIFT, KEY_X, JOY_BUTTON_B)
 	_bind(&"pause", KEY_ESCAPE, 0, JOY_BUTTON_START)
@@ -264,7 +264,7 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	draw_string(font, Vector2(28, 40), "SHADOW WORLD  /  MOVEMENT SANDBOX",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#d3e3e3"))
-	draw_string(font, Vector2(28, 72), "A / D  Move    Space  Jump    Shift / X  Dash    R  Reset    Esc  Pause    C  Duel    V  Course",
+	draw_string(font, Vector2(28, 72), "A / F  Move    Space  Jump    Shift / X  Dash    R  Reset    Esc  Pause    C  Duel    V  Course",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#a7bbc7"))
 	var charm: String = "Equipped" if profile.charm_equipped else "Owned" if profile.charm_owned else "2 gold"
 	draw_string(font, Vector2(575, 39), "Gold %d  |  P Wind charm: %s  |  L Gust" % [profile.gold, charm],

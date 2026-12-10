@@ -7,16 +7,21 @@
 class Camera;
 class Renderer;
 class TileMap;
+struct LevelFile;
 
 class PaintedBackgrounds {
 public:
     void Load(Renderer& renderer);
     void Shutdown();
     const Texture* TerrainEdges() const { return terrainEdges.Get() ? &terrainEdges : nullptr; }
+    const Texture& Depths() const { return depths; }
+    const Texture& ForestArt() const { return forestArt; }
     const Texture* Details() const { return scenery.Get() ? &scenery : nullptr; }
     bool Draw(Renderer& renderer, const Camera& camera, int chapter, float time) const;
 
 private:
+    Texture depths;
+    Texture forestArt;
     Texture north;
     Texture south;
     Texture scenery;
@@ -24,8 +29,10 @@ private:
 };
 
 void DrawClimate(Renderer& renderer, const Camera& camera, int chapter, float time, bool painted = false);
-void DrawRouteStructures(Renderer& renderer, const Camera& camera, int chapter, float time, const Texture* details = nullptr);
-void DrawLandmarks(Renderer& renderer, const Camera& camera, int chapter, float time, const Texture* details = nullptr);
+void DrawRouteStructures(Renderer& renderer, const Camera& camera, int chapter, float time, const Texture* details = nullptr,
+                         const LevelFile* level = nullptr, const TileMap* map = nullptr);
+void DrawLandmarks(Renderer& renderer, const Camera& camera, int chapter, float time, const Texture* details = nullptr,
+                         const LevelFile* level = nullptr, const TileMap* map = nullptr);
 void DrawWeather(Renderer& renderer, int chapter, float time, bool foreground = false);
 void DrawGroundWeather(Renderer& renderer, const Camera& camera, const TileMap& map,
                        int chapter, float time, float viewWidth);

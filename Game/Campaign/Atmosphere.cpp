@@ -7,6 +7,7 @@
 
 #include "Game/Campaign/Draw.hpp"
 #include "Game/Campaign/Chapter.hpp"
+#include "Game/Campaign/LevelFile.hpp"
 #include "Game/Levels/TileMap.hpp"
 
 namespace {
@@ -140,6 +141,8 @@ private:
 }
 
 void PaintedBackgrounds::Load(Renderer& renderer) {
+    depths.Load(renderer.GetSDLRenderer(), "Assets/Scenery/FrozenDepths.png");
+    forestArt.Load(renderer.GetSDLRenderer(), "Assets/Scenery/FrozenForest.png");
     north.Load(renderer.GetSDLRenderer(), "Assets/Backgrounds/NorthernRegions.png");
     south.Load(renderer.GetSDLRenderer(), "Assets/Backgrounds/SouthernRegions.png");
     scenery.Load(renderer.GetSDLRenderer(), "Assets/Scenery/WorldDetails.png");
@@ -147,6 +150,8 @@ void PaintedBackgrounds::Load(Renderer& renderer) {
 }
 
 void PaintedBackgrounds::Shutdown() {
+    depths.Destroy();
+    forestArt.Destroy();
     north.Destroy();
     south.Destroy();
     scenery.Destroy();
@@ -269,13 +274,22 @@ void DrawClimate(Renderer& renderer, const Camera& camera, int chapter, float ti
     }
 }
 
-void DrawRouteStructures(Renderer& renderer, const Camera& camera, int chapter, float time, const Texture* details) {
+namespace {
+int ScenerySupport(const TileMap& map, int col, int firstRow = 0) {
+    for (int row = firstRow; row < map.PixelHeight() / TileMap::TileSize; ++row)
+        if (map.HasSupport(col, row)) return row;
+    return -1;
+}
+}
+
+void DrawRouteStructures(Renderer& renderer, const Camera& camera, int chapter, float time, const Texture* details,
+                         const LevelFile* level, const TileMap* map) {
     const auto& region = GetChapter(chapter);
     const auto& palette = palettes[chapter];
     const auto masonry = Mix(palette.near, palette.low, 0.15f);
     const auto beam = Mix(palette.near, palette.accent, 0.28f);
     const auto lantern = Mix(palette.accent, {255, 178, 83, 255}, 0.70f);
-    for (const auto& route : region.structures) {
+    for (const auto& route : level ? std::span<const RouteStructure>(level->structures) : region.structures) {
         const float left = route.start * TileMap::TileSize - camera.x;
         const float right = (route.end + 1) * TileMap::TileSize - camera.x;
         const float roof = route.row * TileMap::TileSize - camera.y;
@@ -284,9 +298,11 @@ void DrawRouteStructures(Renderer& renderer, const Camera& camera, int chapter, 
         const bool stone = route.kind != StructureKind::Footbridge;
         const float step = stone ? 105.0f : 84.0f;
         for (float x = left + 8; x < right - 8; x += step) {
-            const int col = std::clamp(static_cast<int>((x + camera.x) / TileMap::TileSize), 0, SegmentWidth * 3 - 1);
-            const int row = ChapterSurface(region, col);
-            const float ground = (row < 0 ? 13 : row) * TileMap::TileSize - camera.y;
+            const int width = map ? static_cast<int>(map->PixelWidth() / TileMap::TileSize) : SegmentWidth * 3;
+            const int col = std::clamp(static_cast<int>((x + camera.x) / TileMap::TileSize), 0, width - 1);
+            const int row = map ? ScenerySupport(*map, col, route.row + 1) : ChapterSurface(region, col);
+            const float ground = (row < 0 ? (map ? map->PixelHeight() : 13 * TileMap::TileSize)
+                                          : row * TileMap::TileSize) - camera.y;
             Stroke(renderer, x, ground, stone ? 0.0f : 17.0f, beamY - ground, stone ? 26.0f : 13.0f, masonry);
             if (details) {
                 Detail(renderer, *details, stone ? 7 : 6,
@@ -322,7 +338,8 @@ void DrawRouteStructures(Renderer& renderer, const Camera& camera, int chapter, 
     }
 }
 
-void DrawLandmarks(Renderer& renderer, const Camera& camera, int chapter, float time, const Texture* details) {
+void DrawLandmarks(Renderer& renderer, const Camera& camera, int chapter, float time, const Texture* details,
+                         const LevelFile* level, const TileMap* map) {
     enum class Building { Watchtower, Shelter, Ruin, Foundry, Pier, Lighthouse, Hall, Relay, Keep, Spire };
     struct Landmark { int column; Building kind; float scale; };
     using enum Building;
@@ -342,14 +359,18 @@ void DrawLandmarks(Renderer& renderer, const Camera& camera, int chapter, float 
     const auto silhouette = Mix(palette.near, palette.far, 0.27f);
     const auto trim = Mix(palette.near, palette.accent, 0.23f);
     const auto lamp = Mix(palette.accent, {255, 185, 102, 255}, 0.72f);
+    const int columns = map ? static_cast<int>(map->PixelWidth() / TileMap::TileSize) : SegmentWidth * 3;
+    const auto landmarkColumn = [&](int col) {
+        return level ? std::clamp(static_cast<int>(static_cast<float>(col) / (SegmentWidth * 3) * columns), 0, columns - 1) : col;
+    };
     if (details) {
         constexpr int assets[] = {0, 1, 2, 3, 0, 5, 1, 0, 4, 5};
         const bool wooded = chapter == 0 || chapter == 1 || chapter == 4 || chapter == 6 || chapter == 7;
         const auto& region = GetChapter(chapter);
-        for (int column = 3; column < ExitColumn; column += 2) {
+        for (int column = 3; column < (level ? columns : ExitColumn); column += 2) {
             const float x = (column + 0.65f) * TileMap::TileSize - camera.x;
             if (x < -220 || x > 1490) continue;
-            const int row = ChapterSurface(region, column);
+            const int row = map ? ScenerySupport(*map, column) : ChapterSurface(region, column);
             if (row < 0) continue;
             const float bottom = row * TileMap::TileSize - camera.y + 7;
             const bool tree = wooded && column % 4 == 3;
@@ -360,9 +381,12 @@ void DrawLandmarks(Renderer& renderer, const Camera& camera, int chapter, float 
                    {x - width * 0.5f, bottom - height, width, height}, tree ? 2.1f * gust + (Rain(chapter) ? -10.0f : 4.5f) * Gust(time) : 0.0f);
         }
         for (const auto& landmark : layouts[chapter]) {
-            const float x = (landmark.column + 0.5f) * TileMap::TileSize - camera.x;
+            const int column = landmarkColumn(landmark.column);
+            const float x = (column + 0.5f) * TileMap::TileSize - camera.x;
             if (x < -220 || x > 1490) continue;
-            const int row = std::max(FloorRow - 1, ChapterSurface(region, landmark.column));
+            const int row = map ? ScenerySupport(*map, column) :
+                std::max(FloorRow - 1, ChapterSurface(region, column));
+            if (row < 0) continue;
             const float bottom = row * TileMap::TileSize - camera.y + 8;
             const float height = 264 * landmark.scale;
             const float width = height * (landmark.kind == Pier ? 1.3f : 1.0f);
@@ -379,9 +403,12 @@ void DrawLandmarks(Renderer& renderer, const Camera& camera, int chapter, float 
         return;
     }
     for (const auto& landmark : layouts[chapter]) {
-        const float x = landmark.column * TileMap::TileSize + 32 - camera.x;
+        const int column = landmarkColumn(landmark.column);
+        const float x = column * TileMap::TileSize + 32 - camera.x;
         if (x < -210 || x > 1490) continue;
-        const int floor = std::max(FloorRow - 1, ChapterSurface(GetChapter(chapter), landmark.column));
+        const int floor = map ? ScenerySupport(*map, column) :
+            std::max(FloorRow - 1, ChapterSurface(GetChapter(chapter), column));
+        if (floor < 0) continue;
         const float base = floor * TileMap::TileSize - camera.y + 5;
         const float s = landmark.scale;
         const auto panel = [&](float left, float y, float width, float height, SDL_Color color) {

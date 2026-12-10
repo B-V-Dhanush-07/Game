@@ -220,7 +220,7 @@ void Menu::Render(Renderer& renderer, const MenuContext& context, float clock) c
         }
     }
     if (screen == Screen::Controls) {
-        constexpr const char* keys[] = {"A / D", "Space", "Shift / X", "1 - 5", "J / K", "Hold E", "Tab", "U / I", "Esc"};
+        constexpr const char* keys[] = {"A / F", "Space", "Shift / X", "1 - 5", "J / K", "Hold E", "Tab", "U / I", "Esc"};
         constexpr const char* tasks[] = {"Move", "Jump / double jump / wall jump", "Ground / air dash", "Choose an element", "Throw / blade", "Interact",
                                          "Open map", "Choose a checkpoint route", "Pause"};
         for (int i = 0; i < 9; ++i) {

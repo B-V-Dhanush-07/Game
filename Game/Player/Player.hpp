@@ -12,6 +12,7 @@
 class Player {
     public :
         Player();
+        void ReadMovement(int direction, int climb, bool jumpPressed, bool held, bool dash);
         void ReadInput(const Input& input);   // once per frame
         void Update(float dt, const TileMap& map, float speedScale = 1.0f, float wind = 0.0f, bool swimming = false);                // fixed step
         void Render(Renderer& renderer,const Camera& camera);
@@ -23,6 +24,7 @@ class Player {
         void Restart();
         void StartSection(bool resetHealth);
         void PlaceAt(float centerX, float floorY);
+        static constexpr float BodySize = 90.0f;
         float HorizontalSpeed() const { return velX; }
         bool IsFacingRight() const { return facingRight; }
 
@@ -51,6 +53,7 @@ class Player {
         bool IsAttacking() const;
         bool AtContact(Art::Motion motion, float contact) const;
         bool StepLocomotion(float dt, const TileMap& map, float speedScale, float wind, bool swimming);
+        bool StepLadder(float dt, const TileMap& map);
         int InputWall(const TileMap& map) const;
         void ResolveX(const TileMap& map);
         void ResolveY(const TileMap& map);
@@ -84,6 +87,11 @@ class Player {
         bool  onGround = false;
         bool  facingRight = true;
 
+        int climbInput = 0;
+        bool climbing = false;
+        float ladderLock = 0.0f;
+        std::optional<float> oneWaySupport;
+        std::optional<float> ignoredPlatform;
         bool dashPressed = false;
         bool airJumpAvailable = true;
         bool airDashAvailable = true;

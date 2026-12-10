@@ -109,13 +109,13 @@ func _run() -> void:
 
 	await _ticks(2)
 	var key := InputEventKey.new()
-	key.physical_keycode = KEY_D
+	key.physical_keycode = KEY_F
 	key.pressed = true
 	Input.parse_input_event(key)
 	await _ticks(5)
 	_check(runner.velocity.x > 0, "Keyboard movement must reach the same controller")
 	key = InputEventKey.new()
-	key.physical_keycode = KEY_D
+	key.physical_keycode = KEY_F
 	Input.parse_input_event(key)
 	await _ticks(8)
 	_check(absf(runner.velocity.x) < 1.0, "Keyboard release must brake")

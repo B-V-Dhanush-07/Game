@@ -1,6 +1,7 @@
 #include "Game.hpp"
 
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <string_view>
 
@@ -25,8 +26,13 @@ int main(int argc, char** argv) {
                 std::filesystem::current_path(folder, assetError);
         }
     }
-    Game game;
-    if (!game.initialize(trial, newGame)) return 1;
-    game.run();
-    return 0;
+    try {
+        Game game;
+        if (!game.initialize(trial, newGame)) return 1;
+        game.run();
+        return 0;
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "Shadow World: %s\n", error.what());
+        return 1;
+    }
 }

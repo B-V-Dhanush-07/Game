@@ -5,8 +5,8 @@
 Player::Player(){
     rect.x = spawnX;
     rect.y = spawnY;
-    rect.w = 90.0f;
-    rect.h = 90.0f;
+    rect.w = BodySize;
+    rect.h = BodySize;
 }
 
 bool Player::BeginAttack(Art::Motion motion, Element element) {
@@ -44,14 +44,14 @@ std::optional<Player::ReleasedThrow> Player::TakeThrow() {
 }
 
 void Player::ReadInput(const Input& input){
-    moveInput = 0.0f;
-    if(input.IsKeyDown(SDLK_D)){
-        moveInput += 1.0f;
-    }
-    if(input.IsKeyDown(SDLK_A)){ 
-        moveInput -= 1.0f;
-    }
+    ReadMovement(int(input.IsKeyDown(SDLK_F)) - int(input.IsKeyDown(SDLK_A)),
+                 int(input.IsKeyDown(SDLK_S)) - int(input.IsKeyDown(SDLK_W)),
+                 input.IsKeyPressed(SDLK_SPACE), input.IsKeyDown(SDLK_SPACE),
+                 input.IsKeyPressed(SDLK_LSHIFT) || input.IsKeyPressed(SDLK_RSHIFT) || input.IsKeyPressed(SDLK_X));
+}
 
+void Player::ReadMovement(int direction, int climb, bool jumpPressed, bool held, bool dash) {
+    moveInput = direction;
     //While pushed back we do not turn around.
     if(inputLockTimer <= 0.0f && dashTime == 0 && wallJumpLock == 0 && !IsAttacking()){
         if(moveInput > 0.0f){
@@ -62,12 +62,12 @@ void Player::ReadInput(const Input& input){
         }
     }
     
-    if(input.IsKeyPressed(SDLK_SPACE)){
+    if(jumpPressed){
         jumpBufferTimer = jumpBufferTime;   // remember the press for 0.1 s
     }
-    jumpHeld = input.IsKeyDown(SDLK_SPACE);
-    dashPressed |= input.IsKeyPressed(SDLK_LSHIFT) || input.IsKeyPressed(SDLK_RSHIFT) ||
-                   input.IsKeyPressed(SDLK_X);
+    jumpHeld = held;
+    climbInput = climb;
+    dashPressed |= dash;
 }
 
 void Player::TickTimers(float dt){
@@ -75,6 +75,7 @@ void Player::TickTimers(float dt){
     knockbackTimer = std::max(0.0f,knockbackTimer - dt);
     inputLockTimer = std::max(0.0f,inputLockTimer - dt);
     mudTimer = std::max(0.0f, mudTimer - dt);
+    ladderLock = std::max(0.0f, ladderLock - dt);
     if(invulnTimer <= 0.0f){
         respawnGrace = false;
     }
@@ -87,6 +88,18 @@ void Player::Update(float dt, const TileMap& map, float speedScale, float wind, 
     const float oldVerticalSpeed = velY;
     TickTimers(dt);
     if (health.IsDead()) {
+        return;
+    }
+    if (climbInput > 0 && jumpBufferTimer > 0 && oneWaySupport && inputLockTimer <= 0) {
+        ignoredPlatform = oneWaySupport;
+        onGround = false;
+        coyoteTimer = jumpBufferTimer = 0;
+        velY = 85;
+    }
+    oneWaySupport.reset();
+    if (ignoredPlatform && rect.y + rect.h > *ignoredPlatform + 1) ignoredPlatform.reset();
+    if (!ignoredPlatform && StepLadder(dt, map)) {
+        HandleHazards(map);
         return;
     }
     const bool dashing = StepLocomotion(dt, map, speedScale, wind, swimming);
@@ -112,6 +125,12 @@ void Player::Update(float dt, const TileMap& map, float speedScale, float wind, 
     rect.y += velY * dt;
     onGround = false;
     ResolveY(map);
+    if (const auto floor = map.OneWayFloor(rect, feetBeforeFall, rect.y + rect.h, ignoredPlatform)) {
+        rect.y = *floor - rect.h;
+        velY = 0;
+        onGround = true;
+        oneWaySupport = floor;
+    }
     if (velY >= 0.0f) {
         const float feet = rect.y + rect.h;
         const auto ramp = map.RampFloor(rect, feetBeforeFall - 0.01f,
@@ -142,6 +161,54 @@ void Player::Update(float dt, const TileMap& map, float speedScale, float wind, 
     if (rect.y > map.PixelHeight() + pitMargin) {
         Die();
     }
+}
+
+bool Player::StepLadder(float dt, const TileMap& map) {
+    if (inputLockTimer > 0 || knockbackTimer > 0 || dashTime > 0 || ladderLock > 0) {
+        climbing = false;
+        return false;
+    }
+    const float middle = rect.x + rect.w * 0.5f;
+    const int column = static_cast<int>(std::floor(middle / TileMap::TileSize));
+    const SDL_FRect probe{middle - 3, rect.y + 8, 6, rect.h - (climbInput > 0 ? 6 : 10)};
+    const bool atLadder = map.Touches(probe, Tile::Ladder);
+    if (!atLadder || (!climbing && !climbInput)) {
+        climbing = false;
+        return false;
+    }
+    if (jumpBufferTimer > 0) {
+        climbing = false;
+        coyoteTimer = coyoteTime;
+        ladderLock = 0.18f;
+        return false;
+    }
+    if (climbing && moveInput != 0 && climbInput == 0) {
+        climbing = false;
+        return false;
+    }
+
+    // Align to the ladder only if there is room for the full body.
+    const SDL_FRect aligned{(column + 0.5f) * TileMap::TileSize - rect.w * 0.5f, rect.y, rect.w, rect.h};
+    if (map.Touches(aligned, Tile::Solid)) {
+        climbing = false;
+        return false;
+    }
+    rect.x = aligned.x;
+    climbing = true;
+    onGround = false;
+    oneWaySupport.reset();
+    coyoteTimer = jumpBufferTimer = 0;
+    dashPressed = false;
+    velX = 0;
+    velY = climbInput * 245.0f;
+    rect.y += velY * dt;
+    ResolveY(map);
+    if (onGround) {
+        climbing = false;
+        airJumpAvailable = airDashAvailable = true;
+    }
+    HandleCheckpoint(map);
+    return true;
 }
 
 bool Player::StepLocomotion(float dt, const TileMap& map, float speedScale, float wind, bool swimming) {
@@ -280,7 +347,7 @@ SDL_FRect Player::Hurtbox() const {
 
 void Player::HandleCheckpoint(const TileMap& map) {
     int col, row;
-    if (onGround && map.Touches(rect, Tile::Checkpoint, &col, &row) &&
+    if ((onGround || climbing) && map.Touches(rect, Tile::Checkpoint, &col, &row) &&
         (cpCol != col || cpRow != row)) {
         cpCol = col;
         cpRow = row;
@@ -307,6 +374,7 @@ bool Player::TakeDamage(int amount, float sourceX) {
         OnHeartLost();
         return false;
     }
+    climbing = false;
     dashTime = wallJumpLock = 0;
     action = Art::Motion::Hurt;
     actionTime = actionDuration = 0.25f;
@@ -323,6 +391,7 @@ void Player::ApplyMud(float seconds) {
 
 void Player::ElementImpulse(float horizontal, float vertical) {
     if (health.IsDead()) return;
+    climbing = false;
     knockbackVelX = horizontal;
     knockbackTimer = std::max(knockbackTimer, 0.20f);
     if (vertical < 0.0f) {
@@ -382,6 +451,10 @@ void Player::Respawn(){
     onGround = false;
     coyoteTimer = 0.0f;
     jumpBufferTimer = 0.0f;
+    climbing = false;
+    oneWaySupport.reset();
+    ignoredPlatform.reset();
+    ladderLock = 0;
     dashPressed = wallSliding = false;
     dashTime = dashCooldown = wallJumpLock = 0;
     airDashAvailable = airJumpAvailable = true;
@@ -400,6 +473,8 @@ void Player::Render(Renderer& renderer, const Camera& camera) {
     } else if (dashTime > 0) {
         pose.motion = Art::Motion::Dash;
         pose.progress = 1.0f - dashTime / dashDuration;
+    } else if (climbing) {
+        pose.motion = Art::Motion::WallSlide;
     } else if (wallSliding) {
         pose.motion = Art::Motion::WallSlide;
     } else if (!onGround) {

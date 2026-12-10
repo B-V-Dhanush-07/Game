@@ -7,6 +7,7 @@
 #include "Game/Campaign/Battle.hpp"
 #include "Game/Campaign/CombatAudio.hpp"
 #include "Game/Campaign/SideRoute.hpp"
+#include "Game/Campaign/LevelFile.hpp"
 #include "Game/Levels/TileMap.hpp"
 
 class Input;
@@ -35,6 +36,7 @@ public:
     void Update(float dt, Player& player);
     void Render(Renderer& renderer, const Camera& camera, Player& player, const Texture* materials = nullptr);
     const TileMap& Map() const;
+    bool UsesFileLevel() const { return authored.has_value(); }
 
 private:
     enum class Scene { Opening, Play, Closing, Offer, Ending, Complete };
@@ -60,11 +62,15 @@ private:
     std::optional<RouteKind> sideRoute;
     int routeSegment = 0;
     int returnColumn = 0;
+    std::optional<LevelPoint> authoredReturn;
     bool routeInteract = false;
     bool secretFound = false;
     CampaignMusic music;
     PaintedBackgrounds backgrounds;
     TileMap map;
+    std::optional<LevelFile> authored;
+    float exitX = 0;
+    float exitY = 0;
     std::string savePath;
     int chapter = 0;
     std::size_t line = 0;

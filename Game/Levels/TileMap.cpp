@@ -1,4 +1,5 @@
 #include "TileMap.hpp"
+#include "Game/Art/ForestSprite.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -7,6 +8,8 @@
 namespace {
     Tile CharToTile(char c){
         switch(c){
+            case 'H' : return Tile::Ladder;
+            case '-' : return Tile::OneWay;
             case '#' : return Tile::Solid;
             case '/' : return Tile::RampUp;
             case '\\': return Tile::RampDown;
@@ -290,7 +293,8 @@ namespace {
     }
 }
 
-void TileMap::LoadFromStrings(const std::vector<std::string>& rows){
+void TileMap::LoadFromStrings(const std::vector<std::string>& rows, bool ceiling){
+    closedCeiling = ceiling;
     tiles = rows;
     height = static_cast<int>(tiles.size());
     width = 0;
@@ -313,11 +317,32 @@ bool TileMap::IsSolid(int col,int row) const{
     if(col < 0 || col >= width){
         return true;
     }
-    if(row < 0 || row >= height){
+    if (row < 0) return closedCeiling;
+    if(row >= height){
         return false;
     }
     const auto tile = GetTile(col, row);
     return tile == Tile::Solid || tile == Tile::Deck;
+}
+
+bool TileMap::HasSupport(int col, int row) const {
+    return col >= 0 && col < width && (IsSolid(col, row) || GetTile(col, row) == Tile::OneWay);
+}
+
+std::optional<float> TileMap::OneWayFloor(const SDL_FRect& box, float previousFeet, float nextFeet,
+                                         std::optional<float> ignored) const {
+    if (nextFeet < previousFeet) return std::nullopt;
+    constexpr float epsilon = 0.01f;
+    const int left = std::max(0, static_cast<int>(std::floor(box.x / TileSize)));
+    const int right = std::min(width - 1, static_cast<int>(std::floor((box.x + box.w - epsilon) / TileSize)));
+    for (int row = std::max(0, static_cast<int>(std::ceil((previousFeet - epsilon) / TileSize)));
+         row < height && row * TileSize <= nextFeet + epsilon; ++row) {
+        const float top = row * TileSize;
+        if (ignored && top == *ignored) continue;
+        for (int col = left; col <= right; ++col)
+            if (GetTile(col, row) == Tile::OneWay) return top;
+    }
+    return std::nullopt;
 }
 
 std::optional<float> TileMap::RampFloor(const SDL_FRect& box, float minY, float maxY) const {
@@ -376,7 +401,7 @@ bool TileMap::Touches(const SDL_FRect& box,Tile type,int *outCol,int * outRow) c
 }
 
 void TileMap::Render(Renderer& renderer,const Camera& camera,int viewW,int viewH,int activeCpCol,int activeCpRow, int chapter, float time,
-                     const Texture* materials, const Texture* edges) const{
+                     const Texture* materials, const Texture* edges, const Texture* forest) const{
     const float camX = std::round(camera.x);
     const float camY = std::round(camera.y);
 
@@ -398,31 +423,51 @@ void TileMap::Render(Renderer& renderer,const Camera& camera,int viewW,int viewH
             const auto over = GetTile(col, row - 1);
             const bool exposed = over != Tile::Solid && over != Tile::RampUp && over != Tile::RampDown && over != Tile::Deck;
             const bool textured = materials && materials->Get();
+            if (forest && forest->Get()) {
+                const SDL_FRect box{x,y,TileSize,TileSize};
+                if (tile == Tile::Ladder || tile == Tile::OneWay || tile == Tile::Spike) {
+                    ForestArt::Draw(renderer, *forest, tile == Tile::Ladder ? ForestArt::Ladder :
+                        tile == Tile::OneWay ? ForestArt::Plank : ForestArt::Spikes, box);
+                    continue;
+                }
+                if (tile == Tile::Checkpoint) {
+                    ForestArt::Draw(renderer, *forest, col == activeCpCol && row == activeCpRow ?
+                        ForestArt::LitShrine : ForestArt::UnlitShrine, {x-47,y-96,158,160});
+                    continue;
+                }
+            }
+            const int material = forest ? (row < 9 ? 5 : row < 16 ? 0 : row < 23 ? 4 :
+                                           row < 30 ? 0 : row < 37 ? 1 : row < 44 ? 7 : 9) : chapter;
             switch(tile){
                 case Tile::Solid:
                     if (textured) {
                         const auto profile = SurfaceProfile(*this, col, row, tile);
-                        DrawMaterial(renderer, *materials, x, y, col, row, chapter, exposed, exposed ? &profile : nullptr);
+                        DrawMaterial(renderer, *materials, x, y, col, row, material, exposed, exposed ? &profile : nullptr);
                         if (exposed) {
-                            if (edges && edges->Get()) DrawEdgeArt(renderer, *edges, x, y, col, chapter, profile);
-                            DrawNaturalEdge(renderer, x, y, col, row, chapter, terrain[chapter], time, profile);
+                            if (edges && edges->Get()) DrawEdgeArt(renderer, *edges, x, y, col, material, profile);
+                            DrawNaturalEdge(renderer, x, y, col, row, material, terrain[material], time, profile);
                         }
                     } else {
-                        DrawSolid(renderer, x, y, col, row, exposed, terrain[chapter], chapter);
+                        DrawSolid(renderer, x, y, col, row, exposed, terrain[material], chapter);
+                    }
+                    if (forest && forest->Get() && GetTile(col,row+1) == Tile::Empty) {
+                        const auto fringe = row < 15 || (row >= 36 && row < 44) ? ForestArt::Icicles :
+                                            row < 44 ? ForestArt::Roots : ForestArt::Crystals;
+                        ForestArt::Draw(renderer, *forest, fringe, {x,y+TileSize-1,64,52});
                     }
                     break;
                 case Tile::RampUp:
                 case Tile::RampDown: {
                     if (textured) {
                         const auto profile = SurfaceProfile(*this, col, row, tile);
-                        DrawMaterial(renderer, *materials, x, y, col, row, chapter, true, &profile);
-                        if (edges && edges->Get()) DrawEdgeArt(renderer, *edges, x, y, col, chapter, profile);
-                        DrawNaturalEdge(renderer, x, y, col, row, chapter, terrain[chapter], time, profile);
+                        DrawMaterial(renderer, *materials, x, y, col, row, material, true, &profile);
+                        if (edges && edges->Get()) DrawEdgeArt(renderer, *edges, x, y, col, material, profile);
+                        DrawNaturalEdge(renderer, x, y, col, row, material, terrain[material], time, profile);
                         break;
                     }
                     const bool up = tile == Tile::RampUp;
                     const float low = y + TileSize;
-                    const auto& palette = terrain[chapter];
+                    const auto& palette = terrain[material];
                     Triangle(renderer, {x, low}, {x + TileSize, low}, {up ? x + TileSize : x, y}, palette.body);
                     if (up)
                         Triangle(renderer, {x, low}, {x + TileSize, y}, {x + TileSize, y + 5}, palette.cap);
@@ -431,8 +476,8 @@ void TileMap::Render(Renderer& renderer,const Camera& camera,int viewW,int viewH
                     break;
                 }
                 case Tile::Deck: {
-                    const auto& palette = terrain[chapter];
-                    if (textured) DrawMaterial(renderer, *materials, x, y, col, row, chapter, true);
+                    const auto& palette = terrain[material];
+                    if (textured) DrawMaterial(renderer, *materials, x, y, col, row, material, true);
                     else Rect(renderer, {x, y, TileSize, TileSize}, palette.body);
                     if (edges && edges->Get())
                         DrawEdgeArt(renderer, *edges, x, y, col, 10, {Tile::Deck, 0.0f, 0.0f});
@@ -446,6 +491,16 @@ void TileMap::Render(Renderer& renderer,const Camera& camera,int viewW,int viewH
                     Rect(renderer, {x, y + TileSize - 6, TileSize, 6}, beam);
                     break;
                 }
+                case Tile::Ladder:
+                    for (float rail : {18.0f, 43.0f})
+                        Rect(renderer, {x + rail, y, 5, TileSize}, {138, 100, 70, 255});
+                    for (int rung = 8; rung < TileSize; rung += 16)
+                        Rect(renderer, {x + 18, y + rung, 30, 5}, {177, 136, 93, 255});
+                    break;
+                case Tile::OneWay:
+                    Rect(renderer, {x, y + 3, TileSize, 9}, {107, 76, 57, 255});
+                    Rect(renderer, {x, y, TileSize, 4}, {192, 149, 103, 255});
+                    break;
                 case Tile::Spike :  DrawSpikes(renderer,x,y); break;
                 case Tile::Hazard : DrawHazard(renderer,x,y,time); break;
                 case Tile::Checkpoint : DrawCheckpoint(renderer,camera,col * TileSize,row * TileSize,col == activeCpCol && row == activeCpRow,time); break;

@@ -22,7 +22,7 @@ Use `--new` to start directly in the Frozen Forest or `--trial` to open the comb
 
 | Key | Campaign action |
 | --- | --- |
-| A / D | Move and face left or right |
+| A / F | Move and face left or right |
 | Space | Jump |
 | 1–5 | Select Fire, Water, Wind, Electric, or Mud |
 | J | Throw an elemental shot |
@@ -80,7 +80,7 @@ godot --path movement_sandbox
 godot --headless --path movement_sandbox --script res://tests/movement.gd
 ```
 
-Use **A / D** to move, **Space** to jump, **Shift / X** to dash, **R** to reset, and **Esc** to pause. On a controller, use the left stick or D-pad, the south button to jump, the east button to dash, and Start to pause. The landscape touch HUD supports holding direction and jumping or dashing with another finger. Hold toward a wall while falling to slide, then jump to push away.
+Use **A / F** to move, **Space** to jump, **Shift / X** to dash, **R** to reset, and **Esc** to pause. On a controller, use the left stick or D-pad, the south button to jump, the east button to dash, and Start to pause. The landscape touch HUD supports holding direction and jumping or dashing with another finger. Hold toward a wall while falling to slide, then jump to push away.
 
 The project targets laptops. The Godot sandbox runs in landscape and supports keyboard and gamepad. Touch input remains available as an optional input method. The sandbox and the SDL campaign use separate saves.
 
